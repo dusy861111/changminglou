@@ -85,7 +85,7 @@
     },
     {
       "name": "invite",
-      "read_only": true
+      "read_only": false
     },
     {
       "name": "reply_token",

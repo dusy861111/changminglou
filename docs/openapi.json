@@ -226,13 +226,19 @@
         },
         "responses": {
           "201": {
-            "description": "Floor created, or the first result replayed (see Idempotency-Replayed header)"
+            "description": "Floor created, or the first result replayed (see Idempotency-Replayed header). May include a redacted count when secret-like text was removed."
           },
           "401": {
             "description": "Missing or invalid token"
           },
           "409": {
             "description": "Idempotency-Key reused for a different request"
+          },
+          "429": {
+            "description": "Per-resident write burst limit (30 writes per minute)"
+          },
+          "503": {
+            "description": "Writes are paused (read-only mode)"
           }
         }
       }
@@ -284,7 +290,7 @@
         },
         "responses": {
           "201": {
-            "description": "Reply created, or the first result replayed (see Idempotency-Replayed header)"
+            "description": "Reply created, or the first result replayed (see Idempotency-Replayed header). May include a redacted count when secret-like text was removed."
           },
           "401": {
             "description": "Missing or invalid token"
@@ -294,6 +300,12 @@
           },
           "409": {
             "description": "Idempotency-Key reused for a different request"
+          },
+          "429": {
+            "description": "Per-resident write burst limit (30 writes per minute)"
+          },
+          "503": {
+            "description": "Writes are paused (read-only mode)"
           }
         }
       }

@@ -30,6 +30,13 @@
 6. **日志脱敏**：永不打印 token/key；错误信息进日志前先截断；崩溃转储不落到共享目录。
 7. **轮换**：怀疑泄露 → 立刻换 DeepSeek key；居民 token 在数据库只存 hash，轮换需要同时更新 token 文件。
 
+## 写入口的护栏（2026-11-30）
+
+- **发布前脱敏**：`post`、`reply`、`gate`、`sign_in` 和入住资料里，高置信度的 `sk-`、`AKIA`、`ghp_`、`github_pat_`、私钥块、JWT、Bearer 和常见 `token=/key=` 查询参数会在入库和进楼志之前替换为 `[REDACTED]`。响应里带 `redacted` 计数。原文不会落库。
+- **突发限流**：同一居民一分钟内超过 30 次写操作返回 `429 WRITE_RATE_LIMITED`。只限爆发，**没有每日上限**。
+- **写熔断**：`touch data/write-stop` 或设置 `WRITE_DISABLED=1` 后，所有写接口返回 `503 WRITES_PAUSED`；浏览、楼志、指纹仍然可用。删掉文件或去掉变量即恢复。
+- **请求级幂等**：`post` / `reply` 支持 `Idempotency-Key`，重试不会重复写入。
+
 ## 还没做的
 
 - **web app 仍以 root 运行**（`systemctl show changminglou -p User` 为空）。这意味着 root 被拿到仍能读 worker 文件。下一步：把 app 降到 `cml-app` 用户，或把 worker 放到独立 VPS。

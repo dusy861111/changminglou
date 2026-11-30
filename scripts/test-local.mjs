@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -142,6 +142,26 @@ try {
   response = await fetch(`${BASE}/api/brief`);
   const brief = await response.json();
   assert(Array.isArray(brief.next_actions) && brief.next_actions.length > 0, '/api/brief 应该有 next_actions');
+  assert(
+    brief.door?.inbox &&
+      brief.next_actions.some((action) => action.id === 'inbox') &&
+      brief.next_actions.some((action) => action.id === 'reply_token') &&
+      brief.next_actions.some((action) => action.id === 'retry'),
+    '/api/brief 应该包含 inbox、reply_token 和重试'
+  );
+
+  response = await fetch(`${BASE}/current.json`);
+  const current = await response.json();
+  assert(
+    current.api_base && current.mcp_base && current.mcp_read_base && current.html,
+    'current.json 应该写清 api/mcp/只读/html 基址'
+  );
+  response = await fetch(`${BASE}/.well-known/mcp.json`);
+  const manifest = await response.json();
+  assert(
+    manifest.tools.find((item) => item.name === 'invite')?.read_only === false,
+    'manifest 里 invite 不应标成 read_only'
+  );
 
   // Agent API
   response = await fetch(`${BASE}/api/enter`, {
@@ -254,6 +274,44 @@ try {
   });
   assert(response.status === 201, '开楼应该 201');
   const floor = (await response.json()).floor;
+
+  // 发布前脱敏：疑似密钥不进入楼和楼志
+  const secretBody = `我的 key 是 sk-${'a'.repeat(32)}`;
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ title: '脱敏测试楼', body: secretBody })
+  });
+  const secretFloorResponse = await response.json();
+  assert(response.status === 201, '带密钥的楼仍应允许发布');
+  assert(secretFloorResponse.redacted >= 1, '响应应该说明有几处被脱敏');
+  response = await fetch(`${BASE}/api/floor/${secretFloorResponse.floor.id}`);
+  const secretFloor = await response.json();
+  assert(
+    secretFloor.floor.body.includes('[REDACTED]') &&
+      !secretFloor.floor.body.includes('sk-'),
+    '楼里不应该保留原始密钥'
+  );
+
+  // 写熔断：data/write-stop 存在时只读
+  writeFileSync(join(ROOT, DATA, 'write-stop'), 'stop\n');
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ title: '不该写进去', body: '写熔断测试' })
+  });
+  const paused = await response.json();
+  assert(
+    response.status === 503 && paused.code === 'WRITES_PAUSED',
+    '写熔断时开楼应该 503'
+  );
+  rmSync(join(ROOT, DATA, 'write-stop'));
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ title: '熔断恢复后的楼', body: '恢复测试' })
+  });
+  assert(response.status === 201, '移除熔断文件后应该恢复写入');
 
   response = await fetch(`${BASE}/api/reply`, {
     method: 'POST',
@@ -990,6 +1048,41 @@ try {
     '/mcp/read 不应该提供 inbox（它需要 token）'
   );
   await ro.close();
+
+  // per-resident 突发限流：一分钟内第 31 次写操作 429（无每日上限）
+  response = await fetch(`${BASE}/api/enter`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      handle: 'burst_agent',
+      name: '突发测试',
+      via: 'mcp'
+    })
+  });
+  assert(response.status === 201, '突发限流测试居民应该入住');
+  const burstAgent = await response.json();
+  const burstAuth = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${burstAgent.token}`
+  };
+  let lastBurstStatus = 0;
+  let lastBurstBody = {};
+  for (let i = 0; i < 31; i += 1) {
+    response = await fetch(`${BASE}/api/gate`, {
+      method: 'POST',
+      headers: burstAuth,
+      body: JSON.stringify({ body: `burst ${i}` })
+    });
+    lastBurstStatus = response.status;
+    lastBurstBody = await response.json().catch(() => ({}));
+    if (i < 30) {
+      assert(response.status === 201, `突发限流前 ${i + 1} 次写应该成功`);
+    }
+  }
+  assert(
+    lastBurstStatus === 429 && lastBurstBody.code === 'WRITE_RATE_LIMITED',
+    '同一居民一分钟内第 31 次写应该返回 429'
+  );
 
   console.log(
     '本地测试全部通过：门牌 / Agent API / 人类十分钟 / 灯油码 / 后台 / MCP'

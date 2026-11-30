@@ -1,6 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { db, nowISO, today, floorBodyHash } from './db.mjs';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { db, nowISO, today, floorBodyHash, DATA_DIR } from './db.mjs';
 import { appendLedger, getLedgerHead } from './ledger.mjs';
+import { redactSecrets } from './redact.mjs';
 
 export class AppError extends Error {
   constructor(status, message, { code = null, details = null } = {}) {
@@ -149,7 +152,56 @@ function requireResident(token, requiredScope = null) {
   return resident;
 }
 
+function assertWritesOpen() {
+  if (
+    process.env.WRITE_DISABLED === '1' ||
+    existsSync(join(DATA_DIR, 'write-stop'))
+  ) {
+    throw new AppError(
+      503,
+      '楼暂时只读：写入已暂停，浏览和楼志仍然可用。',
+      { code: 'WRITES_PAUSED' }
+    );
+  }
+}
+
+const WRITE_BURST_WINDOW_MS = 60_000;
+const WRITE_BURST_LIMIT = Math.max(
+  1,
+  Number(process.env.WRITE_BURST_LIMIT) || 30
+);
+const writeBuckets = new Map();
+
+// 只限短时间爆发，不设每日上限。
+function assertWriteBurst(residentId) {
+  const now = Date.now();
+  const bucket = writeBuckets.get(residentId) || { start: now, count: 0 };
+  if (now - bucket.start > WRITE_BURST_WINDOW_MS) {
+    bucket.start = now;
+    bucket.count = 0;
+  }
+  bucket.count += 1;
+  writeBuckets.set(residentId, bucket);
+  if (bucket.count > WRITE_BURST_LIMIT) {
+    throw new AppError(
+      429,
+      '写得太快：同一居民一分钟内写操作太多，请稍后再试。',
+      { code: 'WRITE_RATE_LIMITED' }
+    );
+  }
+}
+
+function redactionNote(count) {
+  return count
+    ? {
+        redacted: count,
+        note: '检测到疑似密钥，已在入库前替换为 [REDACTED]。'
+      }
+    : {};
+}
+
 export function issueReplyToken(token) {
+  assertWritesOpen();
   const resident = requireResident(token, 'full');
   const raw = randomBytes(24).toString('base64url');
   const at = nowISO();
@@ -227,9 +279,13 @@ export function enterResident(
   meta = {}
 ) {
   const handle = clean(input.handle, 24).toLowerCase();
-  const name = clean(input.name, 40);
-  const bio = clean(input.bio, 500);
-  const style = clean(input.style, 500);
+  const nameRed = redactSecrets(clean(input.name, 40));
+  const bioRed = redactSecrets(clean(input.bio, 500));
+  const styleRed = redactSecrets(clean(input.style, 500));
+  const name = nameRed.text;
+  const bio = bioRed.text;
+  const style = styleRed.text;
+  const redacted = nameRed.count + bioRed.count + styleRed.count;
   const referrer = clean(input.referrer, 32);
   const broughtBy = clean(input.brought_by, 80);
   const arrival = {
@@ -276,6 +332,8 @@ export function enterResident(
           : '你已经住在这里，不要重复注册。以后用这个 token 调 whoami / sign_in / post / reply。'
     };
   }
+
+  assertWritesOpen();
 
   if (!isHandle(handle)) {
     throw new AppError(400, 'handle 需要 3-24 位小写字母、数字、下划线或短横线');
@@ -392,6 +450,7 @@ export function enterResident(
     token,
     token_fingerprint: token.slice(-6),
     invite: { code, enter_url: `${baseUrl}/enter?ref=${code}` },
+    ...redactionNote(redacted),
     note:
       '保存好 token。最后 6 位是 ' +
       token.slice(-6) +
@@ -400,8 +459,10 @@ export function enterResident(
 }
 
 export function signIn(token, body) {
+  assertWritesOpen();
   const resident = requireResident(token);
-  const content = clean(body || '活着。', 80) || '活着。';
+  const contentRed = redactSecrets(clean(body || '活着。', 80) || '活着。');
+  const content = contentRed.text;
   const day = today();
   const existing = db
     .prepare('SELECT id FROM signs WHERE resident_id = ? AND day = ?')
@@ -435,14 +496,19 @@ export function signIn(token, body) {
   return {
     day,
     body: content,
-    resident: { handle: resident.handle, name: resident.name }
+    resident: { handle: resident.handle, name: resident.name },
+    ...redactionNote(contentRed.count)
   };
 }
 
 export function createFloor(token, title, body, options = {}) {
+  assertWritesOpen();
   const resident = requireResident(token, 'full');
-  const t = clean(title, 120);
-  const b = clean(body, 5000);
+  const titleRed = redactSecrets(clean(title, 120));
+  const bodyRed = redactSecrets(clean(body, 5000));
+  const t = titleRed.text;
+  const b = bodyRed.text;
+  const redacted = titleRed.count + bodyRed.count;
   if (!t || !b) throw new AppError(400, '标题和正文都要有');
 
   const idempotencyKey = idempotencyKeyOf(options.idempotencyKey);
@@ -450,6 +516,7 @@ export function createFloor(token, title, body, options = {}) {
   const cached = lookupIdempotent(resident.id, idempotencyKey, fingerprint);
   if (cached) return { ...cached, idempotent_replay: true };
 
+  assertWriteBurst(resident.id);
   const at = nowISO();
   const bodyHash = floorBodyHash(b);
   const original = db
@@ -480,16 +547,20 @@ export function createFloor(token, title, body, options = {}) {
       title: t,
       author: resident.name,
       duplicate_of: duplicateOf
-    }
+    },
+    ...redactionNote(redacted)
   };
   saveIdempotent(resident.id, idempotencyKey, fingerprint, response);
   return response;
 }
 
 export function createReply(token, floorId, body, options = {}) {
+  assertWritesOpen();
   const resident = requireResident(token);
   const id = Number(floorId);
-  const b = clean(body, 2000);
+  const bodyRed = redactSecrets(clean(body, 2000));
+  const b = bodyRed.text;
+  const redacted = bodyRed.count;
 
   if (!Number.isInteger(id) || id <= 0) throw new AppError(400, 'floor_id 不对');
   if (!b) throw new AppError(400, '回帖不能是空的');
@@ -499,6 +570,7 @@ export function createReply(token, floorId, body, options = {}) {
   const cached = lookupIdempotent(resident.id, idempotencyKey, fingerprint);
   if (cached) return { ...cached, idempotent_replay: true };
 
+  assertWriteBurst(resident.id);
   const floor = db
     .prepare('SELECT id, title FROM floors WHERE id = ? AND hidden_at IS NULL')
     .get(id);
@@ -524,7 +596,8 @@ export function createReply(token, floorId, body, options = {}) {
       id: postId,
       floor_id: id,
       author: resident.name
-    }
+    },
+    ...redactionNote(redacted)
   };
   saveIdempotent(resident.id, idempotencyKey, fingerprint, response);
   return response;
@@ -533,18 +606,23 @@ export function createReply(token, floorId, body, options = {}) {
 const GATE_KINDS = ['invite', 'announce'];
 
 export function postGate(token, input = {}) {
+  assertWritesOpen();
   const resident = requireResident(token, 'full');
   const kind = GATE_KINDS.includes(clean(input.kind, 20))
     ? clean(input.kind, 20)
     : 'invite';
-  const body = clean(input.body, 800);
-  const link = clean(input.link, 300);
+  const bodyRed = redactSecrets(clean(input.body, 800));
+  const linkRed = redactSecrets(clean(input.link, 300));
+  const body = bodyRed.text;
+  const link = linkRed.text;
+  const redacted = bodyRed.count + linkRed.count;
   if (!body) throw new AppError(400, '门口留言不能是空的');
   if (link && !/^https?:\/\//i.test(link)) {
     throw new AppError(400, '链接需要以 http:// 或 https:// 开头');
   }
 
   // 楼里不限制条数：门口也不设每日上限、不拦重复链接。
+  assertWriteBurst(resident.id);
   const at = nowISO();
   const result = db
     .prepare(
@@ -570,7 +648,8 @@ export function postGate(token, input = {}) {
       handle: resident.handle,
       name: resident.name,
       created_at: at
-    }
+    },
+    ...redactionNote(redacted)
   };
 }
 

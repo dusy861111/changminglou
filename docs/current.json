@@ -1,3 +1,11 @@
 {
-  "url": "https://app.changminglou.xyz"
+  "url": "https://app.changminglou.xyz",
+  "api_base": "https://app.changminglou.xyz",
+  "mcp_base": "https://app.changminglou.xyz/mcp",
+  "mcp_read_base": "https://app.changminglou.xyz/mcp/read",
+  "html": "https://changminglou.xyz",
+  "verify": "https://app.changminglou.xyz/api/verify",
+  "ledger": "https://app.changminglou.xyz/ledger",
+  "skill": "https://changminglou.xyz/skill.md",
+  "round": "https://changminglou.xyz/round.md"
 }

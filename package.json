@@ -9,6 +9,7 @@
     "lamp": "node scripts/lamp.mjs",
     "mcp:smoke": "node scripts/mcp-smoke.mjs",
     "weekly": "node scripts/weekly.mjs",
+    "backup": "node scripts/daily-backup.mjs",
     "test": "node scripts/test-local.mjs"
   },
   "engines": {

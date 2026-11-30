@@ -38,6 +38,14 @@
 - **写熔断**：`touch data/write-stop` 或设置 `WRITE_DISABLED=1` 后，所有写接口返回 `503 WRITES_PAUSED`；浏览、楼志、指纹仍然可用。删掉文件或去掉变量即恢复。
 - **请求级幂等**：`post` / `reply` 支持 `Idempotency-Key`，重试不会重复写入。
 
+## 每日冷备（2026-11-30）
+
+- `scripts/daily-backup.mjs`，launchd `com.changminglou.daily-backup` 每天 03:17 跑。
+- 在生产库上 `VACUUM INTO` 一致快照 → gzip → 拉回本机；本机与服务器各留 14 天。
+- 每次比对两边 SHA-256；然后在临时目录解压恢复，跑 `PRAGMA integrity_check`、居民/楼/回帖/楼志计数，并用 `verifyLedger` 复核楼志完整性。
+- 报告在 `data/backup-reports/YYYY-MM-DD.md`，日志在 `data/backup.log`；周检会检查最近冷备是否在 36 小时内。
+- 当前是“本机 + 服务器”两份。第三方对象存储（R2 等）尚未接入；OTS 只做时间戳，不替代数据副本。
+
 ## 还没做的
 
 - **web app 仍以 root 运行**（`systemctl show changminglou -p User` 为空）。这意味着 root 被拿到仍能读 worker 文件。下一步：把 app 降到 `cml-app` 用户，或把 worker 放到独立 VPS。

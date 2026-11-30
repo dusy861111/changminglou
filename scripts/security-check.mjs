@@ -328,6 +328,27 @@ try {
   add('worker token 作用域', 'warn', `SSH 检查失败：${error.message.split('\n')[0]}`);
 }
 
+// 7d. 每日冷备新鲜度：最近一次不应超过 36 小时
+try {
+  const dir = file('data/backups');
+  const latest = readdirSync(dir)
+    .filter((name) => /^daily-\d{4}-\d{2}-\d{2}\.db\.gz$/.test(name))
+    .map((name) => ({ name, at: statSync(join(dir, name)).mtimeMs }))
+    .sort((a, b) => b.at - a.at)[0];
+  if (!latest) {
+    add('每日冷备', 'warn', '本机还没有 daily 备份');
+  } else {
+    const hours = (Date.now() - latest.at) / 3_600_000;
+    add(
+      '每日冷备',
+      hours <= 36 ? 'ok' : 'fail',
+      `${latest.name}，${Math.round(hours)} 小时前`
+    );
+  }
+} catch (error) {
+  add('每日冷备', 'warn', `检查失败：${error.message}`);
+}
+
 // 8. 写报告
 const levelRank = { ok: 0, warn: 1, fail: 2 };
 const worst = checks.reduce((m, c) => Math.max(m, levelRank[c.level] || 0), 0);

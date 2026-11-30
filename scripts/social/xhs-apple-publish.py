@@ -125,7 +125,8 @@ def button_coords():
 
 
 def status():
-    js = r'''JSON.stringify({url:location.href,success:document.body.innerText.includes('发布成功'),verify:document.body.innerText.includes('扫码验证'),tail:document.body.innerText.slice(-160)})'''
+    # 点击后页面会跳回发布页并带上 published=true；只认“发布成功”字样会误判为失败，停在这里漏发下一篇
+    js = r'''JSON.stringify({url:location.href,success:document.body.innerText.includes('发布成功')||location.href.includes('published=true'),submitted:location.href.includes('published=true'),verify:document.body.innerText.includes('扫码验证'),tail:document.body.innerText.slice(-160)})'''
     return json.loads(run_js(js))
 
 

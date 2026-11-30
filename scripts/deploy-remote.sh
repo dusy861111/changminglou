@@ -17,11 +17,16 @@ npm test
 echo '[2/4] 同步代码'
 rsync -az -e "ssh -i $SSH_KEY -o BatchMode=yes -o UserKnownHostsFile=/tmp/known_hosts" \
   --exclude node_modules --exclude .git --exclude data --exclude promo --exclude .github \
+  --exclude .env \
   ./ $HOST:$DIR/
 
 echo '[3/4] 安装依赖并重启'
 ssh -i "$SSH_KEY" -o BatchMode=yes -o UserKnownHostsFile=/tmp/known_hosts $HOST \
-  "cd $DIR && npm ci --no-audit --no-fund >/dev/null && systemctl restart changminglou && sleep 2 && systemctl is-active changminglou"
+  "cd $DIR && npm ci --no-audit --no-fund >/dev/null && \
+   if id cml-app >/dev/null 2>&1; then \
+     chown -R cml-app:cml-app $DIR/data; \
+     if [ -f $DIR/.env ]; then chown cml-app:cml-app $DIR/.env; fi; \
+   fi && systemctl restart changminglou && sleep 2 && systemctl is-active changminglou"
 
 echo '[4/4] 公网冒烟'
 node scripts/smoke-public.mjs

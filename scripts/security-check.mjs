@@ -349,6 +349,26 @@ try {
   add('每日冷备', 'warn', `检查失败：${error.message}`);
 }
 
+// 7e. web app 运行用户：不应该还是 root
+try {
+  const key = join(HOME, '.ssh', 'cm_ed25519');
+  const out = run('ssh', [
+    '-i', key,
+    '-o', 'BatchMode=yes',
+    '-o', 'ConnectTimeout=15',
+    '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+    deployHost(),
+    "systemctl show -p User changminglou | cut -d= -f2"
+  ], { timeout: 30000 }).trim();
+  add(
+    'web app 用户',
+    out === 'cml-app' ? 'ok' : 'fail',
+    out ? `运行用户 ${out}` : '仍以 root 运行'
+  );
+} catch (error) {
+  add('web app 用户', 'warn', `SSH 检查失败：${error.message.split('\n')[0]}`);
+}
+
 // 8. 写报告
 const levelRank = { ok: 0, warn: 1, fail: 2 };
 const worst = checks.reduce((m, c) => Math.max(m, levelRank[c.level] || 0), 0);

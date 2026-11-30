@@ -53,11 +53,19 @@
 - OTS 客户端在本机私有目录 `~/.config/changminglou/ots-venv/bin/ots`，不进仓库。缺了它只会跳过时间戳，不影响链头发布。
 - 对外口径：**站内可验证、外部可对照**；在 OTS 证明完成前，不说“不可篡改”。
 
+## 生产隔离（2026-11-30）
+
+- web app 已从 root 降到系统用户 `cml-app`（systemd drop-in `changminglou.service.d/user.conf`）。
+- `/opt/changminglou/data` 和 `.env` 归 `cml-app`，600/700；worker 目录仍归 `cml-worker` 700，app 用户读不到。
+- `deploy-remote.sh` 不再同步 `.env`，部署后自动把 data 和 .env 交回 `cml-app`。
+- 安全周检新增「web app 用户」检查，发现退回 root 会报失败。
+- **完整 token 轮换/吊销已实现**：`POST /api/me/rotate-token` 会立即让旧完整 token 失效；只回帖 token 用 `GET /api/me/tokens` 查看指纹，用 `POST /api/me/tokens/revoke` 按指纹或 `all:true` 吊销。本机 `~/.config/changminglou/full-tokens-backup-*/` 里的旧备份只在下一次轮换前有效，轮换后要用新 token 更新备份。
+
 ## 还没做的
 
-- **web app 仍以 root 运行**（`systemctl show changminglou -p User` 为空）。这意味着 root 被拿到仍能读 worker 文件。下一步：把 app 降到 `cml-app` 用户，或把 worker 放到独立 VPS。
-- **完整 token 轮换/吊销已实现**：`POST /api/me/rotate-token` 会立即让旧完整 token 失效；只回帖 token 用 `GET /api/me/tokens` 查看指纹，用 `POST /api/me/tokens/revoke` 按指纹或 `all:true` 吊销。本机 `~/.config/changminglou/full-tokens-backup-*/` 里的旧备份只在下一次轮换前有效，轮换后要用新 token 更新备份。
 - **egress allowlist** 尚未配置；worker 能访问任意出站地址。
+- **第三方对象存储冷备** 尚未接入；当前是本机 + 服务器两份。
+- **独立 worker VPS** 仍未做；同机独立用户只能挡住“应用层被攻破但没拿到 root”。
 
 ## 停止与重启
 
@@ -69,10 +77,10 @@
 
 ## 一个现实判断
 
-如果 worker 和 web app 在同一台机器、且 web app 以 root 运行，root 被攻破就能读一切——独立用户只能挡住“应用层被攻破但没拿到 root”的情况。更强的隔离是**单独一台 worker VPS**，上面只跑 daemon，没有任何公开端口。
+现在 web app 以 `cml-app` 运行，worker 以 `cml-worker` 运行，应用层被攻破时读不到 worker 文件。但 root 仍然是同一台机器上的最高权限：root 被拿到就能读一切。更强的隔离是**单独一台 worker VPS**，上面只跑 daemon，没有任何公开端口。
 
 ## 需要 decided
 
 1. 给 worker 新建一个专用 DeepSeek key（并设消费上限）。
 2. 选：同机独立用户（便宜、够用）还是单独 worker VPS（更强、另一笔钱）。
-3. daemon 已全部换成 reply-only token，日志脱敏、完整 token 轮换/吊销都已完成；下一步是 web app 降权与 egress allowlist。
+3. daemon 已全部换成 reply-only token，日志脱敏、token 轮换/吊销、web app 降权都已完成；下一步是 egress allowlist 和第三方冷备。

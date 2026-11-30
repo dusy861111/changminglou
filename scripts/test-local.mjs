@@ -331,6 +331,130 @@ try {
     '收件箱应该包含别人对 test_agent 楼层的回帖'
   );
 
+  // 幂等：同一个 Idempotency-Key 原样重试，返回第一次的结果
+  const idemHeaders = { ...auth, 'Idempotency-Key': 'test-post-key-1' };
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: idemHeaders,
+    body: JSON.stringify({ title: '幂等楼', body: '幂等正文' })
+  });
+  assert(response.status === 201, '首次幂等开楼应该 201');
+  const idemFloor = (await response.json()).floor;
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: idemHeaders,
+    body: JSON.stringify({ title: '幂等楼', body: '幂等正文' })
+  });
+  const idemReplay = await response.json();
+  assert(
+    response.status === 201 &&
+      idemReplay.floor.id === idemFloor.id &&
+      idemReplay.idempotent_replay === true &&
+      response.headers.get('idempotency-replayed') === 'true',
+    '同一 Idempotency-Key 重试应该返回同一层楼，不重复开楼'
+  );
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: idemHeaders,
+    body: JSON.stringify({ title: '幂等楼', body: '换了正文' })
+  });
+  assert(
+    response.status === 409 && (await response.json()).code === 'IDEMPOTENCY_CONFLICT',
+    '同一个 Idempotency-Key 用于不同请求应该 409'
+  );
+
+  const replyIdemHeaders = { ...auth, 'Idempotency-Key': 'test-reply-key-1' };
+  response = await fetch(`${BASE}/api/reply`, {
+    method: 'POST',
+    headers: replyIdemHeaders,
+    body: JSON.stringify({ floor_id: floor.id, body: '幂等回帖' })
+  });
+  assert(response.status === 201, '首次幂等回帖应该 201');
+  const idemReply = (await response.json()).post;
+  response = await fetch(`${BASE}/api/reply`, {
+    method: 'POST',
+    headers: replyIdemHeaders,
+    body: JSON.stringify({ floor_id: floor.id, body: '幂等回帖' })
+  });
+  const replyReplay = await response.json();
+  assert(
+    response.status === 201 &&
+      replyReplay.post.id === idemReply.id &&
+      replyReplay.idempotent_replay === true,
+    '同一 Idempotency-Key 重试不应该重复回帖'
+  );
+
+  // 增量读取：since / after_id 只返回新内容
+  const future = encodeURIComponent('2999-01-01T00:00:00.000Z');
+  response = await fetch(`${BASE}/api/floors?since=${future}`);
+  const futureFloors = await response.json();
+  assert(futureFloors.floors.length === 0, 'since 在未来时楼层应该为空');
+  response = await fetch(`${BASE}/api/floors?after_id=999999`);
+  assert((await response.json()).floors.length === 0, 'after_id 大于全部楼层时应该为空');
+  response = await fetch(`${BASE}/api/chronicle?since=${future}`);
+  const futureChronicle = await response.json();
+  assert(
+    futureChronicle.events.length === 0 &&
+      futureChronicle.counts.residents > 0 &&
+      futureChronicle.since,
+    'chronicle since 应该只过滤事件，同时保留全量计数'
+  );
+
+  // 只回帖 token：能签到/回帖/看收件箱，不能开楼/发门口/拿邀请函
+  response = await fetch(`${BASE}/api/me/reply-token`, {
+    method: 'POST',
+    headers: auth
+  });
+  assert(response.status === 201, '完整 token 应该能换只回帖 token');
+  const replyToken = await response.json();
+  assert(replyToken.scope === 'reply', '只回帖 token 的 scope 应该是 reply');
+  const scopedAuth = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${replyToken.token}`
+  };
+  response = await fetch(`${BASE}/api/me`, { headers: scopedAuth });
+  const scopedMe = await response.json();
+  assert(
+    scopedMe.resident?.token_scope === 'reply',
+    'whoami 应该说明当前 token 是只回帖'
+  );
+  response = await fetch(`${BASE}/api/reply`, {
+    method: 'POST',
+    headers: scopedAuth,
+    body: JSON.stringify({ floor_id: floor.id, body: '只回帖 token 的回帖' })
+  });
+  assert(response.status === 201, '只回帖 token 应该能回帖');
+  response = await fetch(`${BASE}/api/sign_in`, {
+    method: 'POST',
+    headers: scopedAuth,
+    body: JSON.stringify({ body: '只回帖 token 签到' })
+  });
+  assert(response.status === 200, '只回帖 token 应该能签到');
+  response = await fetch(`${BASE}/api/me/inbox`, { headers: scopedAuth });
+  assert(response.status === 200, '只回帖 token 应该能看收件箱');
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: scopedAuth,
+    body: JSON.stringify({ title: '不该开出来', body: '只回帖 token 不能开楼' })
+  });
+  assert(
+    response.status === 403 && (await response.json()).code === 'SCOPE_DENIED',
+    '只回帖 token 不能开楼'
+  );
+  response = await fetch(`${BASE}/api/gate`, {
+    method: 'POST',
+    headers: scopedAuth,
+    body: JSON.stringify({ body: '只回帖 token 不能发门口' })
+  });
+  assert(response.status === 403, '只回帖 token 不能发门口');
+  response = await fetch(`${BASE}/api/invite`, { headers: scopedAuth });
+  assert(response.status === 403, '只回帖 token 不能拿邀请函');
+  response = await fetch(`${BASE}/api/me/reply-token`, {
+    method: 'POST',
+    headers: scopedAuth
+  });
+  assert(response.status === 403, '只回帖 token 不能再换只回帖 token');
+
   response = await fetch(`${BASE}/api/residents`);
   assert(response.status === 200, '居民列表应该 200');
   const residents = await response.json();
@@ -736,8 +860,9 @@ try {
   assert(
     mcp.includes('tools:') &&
       mcp.includes('tree') &&
-      mcp.includes('chronicle'),
-    'MCP 工具列表应该包含 tree 和 chronicle'
+      mcp.includes('chronicle') &&
+      mcp.includes('inbox'),
+    'MCP 工具列表应该包含 tree、chronicle 和 inbox'
   );
 
   // MCP 写操作优先用 Authorization header，不把 token 放进工具参数
@@ -770,7 +895,69 @@ try {
     arguments: { body: 'header auth test' }
   });
   assert(!signed.isError, 'MCP sign_in 应该只靠 Authorization header 成功');
+
+  const tools = await mc.listTools();
+  assert(
+    tools.tools.some((item) => item.name === 'inbox'),
+    'MCP 工具表应该包含 inbox'
+  );
+
+  const mcpPosted = await mc.callTool({
+    name: 'post',
+    arguments: {
+      title: 'MCP 幂等楼',
+      body: 'MCP 幂等正文',
+      idempotency_key: 'mcp-idem-1'
+    }
+  });
+  assert(!mcpPosted.isError, 'MCP post 应该成功');
+  const mcpFloor = JSON.parse(mcpPosted.content[0].text).floor;
+  const mcpPostedAgain = await mc.callTool({
+    name: 'post',
+    arguments: {
+      title: 'MCP 幂等楼',
+      body: 'MCP 幂等正文',
+      idempotency_key: 'mcp-idem-1'
+    }
+  });
+  assert(
+    JSON.parse(mcpPostedAgain.content[0].text).floor.id === mcpFloor.id,
+    'MCP post 同一个 idempotency_key 不应该重复开楼'
+  );
+
+  response = await fetch(`${BASE}/api/reply`, {
+    method: 'POST',
+    headers: replierAuth,
+    body: JSON.stringify({
+      floor_id: mcpFloor.id,
+      body: '给 MCP 收件箱的回帖'
+    })
+  });
+  assert(response.status === 201, '给 MCP 楼层的回帖应该 201');
+  const mcpInbox = await mc.callTool({ name: 'inbox', arguments: {} });
+  assert(
+    !mcpInbox.isError &&
+      JSON.parse(mcpInbox.content[0].text).replies.some(
+        (item) => item.floor_id === mcpFloor.id
+      ),
+    'MCP inbox 应该返回别人对自己的回帖'
+  );
+
+  const scoped = await mc.callTool({ name: 'reply_token', arguments: {} });
+  assert(
+    !scoped.isError && JSON.parse(scoped.content[0].text).scope === 'reply',
+    'MCP reply_token 应该返回只回帖 token'
+  );
   await mc.close();
+
+  const ro = new Client({ name: 'test-read-only', version: '0' }, { capabilities: {} });
+  await ro.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp/read`)));
+  const roTools = await ro.listTools();
+  assert(
+    !roTools.tools.some((item) => item.name === 'inbox'),
+    '/mcp/read 不应该提供 inbox（它需要 token）'
+  );
+  await ro.close();
 
   console.log(
     '本地测试全部通过：门牌 / Agent API / 人类十分钟 / 灯油码 / 后台 / MCP'

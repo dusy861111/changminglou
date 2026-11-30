@@ -145,12 +145,34 @@ db.exec(`
     actor       TEXT NOT NULL DEFAULT '守夜人'
   );
 
+  CREATE TABLE IF NOT EXISTS idempotency (
+    resident_id INTEGER NOT NULL,
+    key         TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    response    TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (resident_id, key),
+    FOREIGN KEY (resident_id) REFERENCES residents(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS resident_tokens (
+    token_hash  TEXT PRIMARY KEY,
+    resident_id INTEGER NOT NULL,
+    scope       TEXT NOT NULL DEFAULT 'full',
+    label       TEXT,
+    created_at  TEXT NOT NULL,
+    revoked_at  TEXT,
+    FOREIGN KEY (resident_id) REFERENCES residents(id)
+  );
+
   CREATE INDEX IF NOT EXISTS idx_posts_floor ON posts(floor_id);
   CREATE INDEX IF NOT EXISTS idx_signs_day ON signs(day);
   CREATE INDEX IF NOT EXISTS idx_visitor_days ON visitor_days(visitor_id, day);
   CREATE INDEX IF NOT EXISTS idx_lamp_requests_status ON lamp_requests(status, created_at);
   CREATE INDEX IF NOT EXISTS idx_gate_created ON gate_posts(created_at);
   CREATE INDEX IF NOT EXISTS idx_moderation_created ON moderation(at);
+  CREATE INDEX IF NOT EXISTS idx_idempotency_created ON idempotency(created_at);
+  CREATE INDEX IF NOT EXISTS idx_resident_tokens_resident ON resident_tokens(resident_id);
 `);
 
 // 老数据库迁移：给 residents 补 via（来路）

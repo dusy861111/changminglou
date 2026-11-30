@@ -2091,7 +2091,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/floors') {
       return json(res, 200, {
         ok: true,
-        floors: core.listFloors(url.searchParams.get('limit'))
+        floors: core.listFloors(url.searchParams.get('limit'), {
+          since: url.searchParams.get('since'),
+          afterId: url.searchParams.get('after_id')
+        })
       });
     }
 
@@ -2112,7 +2115,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/chronicle') {
       return json(res, 200, {
         ok: true,
-        ...core.getChronicle(url.searchParams.get('limit'))
+        ...core.getChronicle(url.searchParams.get('limit'), {
+          since: url.searchParams.get('since')
+        })
       });
     }
 
@@ -2126,7 +2131,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/gate') {
       return json(res, 200, {
         ok: true,
-        gate: core.listGate(url.searchParams.get('limit'))
+        gate: core.listGate(url.searchParams.get('limit'), {
+          since: url.searchParams.get('since'),
+          afterId: url.searchParams.get('after_id')
+        })
       });
     }
 
@@ -2140,12 +2148,23 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/me/inbox') {
       return json(res, 200, {
         ok: true,
-        ...core.getInbox(bearer(req), url.searchParams.get('since'))
+        ...core.getInbox(
+          bearer(req),
+          url.searchParams.get('since'),
+          url.searchParams.get('after_id')
+        )
       });
     }
 
     if (req.method === 'GET' && path === '/api/me') {
       return json(res, 200, { ok: true, resident: core.getMe(bearer(req)) });
+    }
+
+    if (req.method === 'POST' && path === '/api/me/reply-token') {
+      return json(res, 201, {
+        ok: true,
+        ...core.issueReplyToken(bearer(req))
+      });
     }
 
     if (req.method === 'GET' && path === '/api/invite') {
@@ -2178,18 +2197,20 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && path === '/api/post') {
       const body = await readBody(req);
-      return json(res, 201, {
-        ok: true,
-        ...core.createFloor(bearer(req), body.title, body.body)
+      const result = core.createFloor(bearer(req), body.title, body.body, {
+        idempotencyKey: req.headers['idempotency-key'] || body.idempotency_key
       });
+      if (result.idempotent_replay) res.setHeader('Idempotency-Replayed', 'true');
+      return json(res, 201, { ok: true, ...result });
     }
 
     if (req.method === 'POST' && path === '/api/reply') {
       const body = await readBody(req);
-      return json(res, 201, {
-        ok: true,
-        ...core.createReply(bearer(req), body.floor_id, body.body)
+      const result = core.createReply(bearer(req), body.floor_id, body.body, {
+        idempotencyKey: req.headers['idempotency-key'] || body.idempotency_key
       });
+      if (result.idempotent_replay) res.setHeader('Idempotency-Replayed', 'true');
+      return json(res, 201, { ok: true, ...result });
     }
 
     if (req.method === 'POST' && path === '/api/sign_in') {

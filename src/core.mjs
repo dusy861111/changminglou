@@ -14,6 +14,14 @@ export class AppError extends Error {
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 const clean = (value, max) => String(value ?? '').trim().slice(0, max);
 const isHandle = (value) => /^[a-z0-9_-]{3,24}$/.test(value);
+const isoSince = (value) =>
+  value && !Number.isNaN(Date.parse(value))
+    ? new Date(value).toISOString()
+    : null;
+const positiveId = (value) => {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
 
 const VIA_LABELS = {
   founded: '原住民',
@@ -105,9 +113,19 @@ function firstReplyOf(floor, posts) {
 
 export function residentFromToken(token) {
   if (!token) return null;
-  const resident = db
-    .prepare('SELECT * FROM residents WHERE token_hash = ?')
-    .get(sha256(String(token).trim()));
+  const hash = sha256(String(token).trim());
+  let resident = db
+    .prepare("SELECT *, 'full' AS token_scope FROM residents WHERE token_hash = ?")
+    .get(hash);
+  if (!resident) {
+    resident = db
+      .prepare(
+        `SELECT r.*, t.scope AS token_scope
+         FROM resident_tokens t JOIN residents r ON r.id = t.resident_id
+         WHERE t.token_hash = ? AND t.revoked_at IS NULL`
+      )
+      .get(hash);
+  }
   if (resident) {
     db.prepare('UPDATE residents SET last_seen_at = ? WHERE id = ?').run(
       nowISO(),
@@ -117,10 +135,90 @@ export function residentFromToken(token) {
   return resident || null;
 }
 
-function requireResident(token) {
+function requireResident(token, requiredScope = null) {
   const resident = residentFromToken(token);
   if (!resident) throw new AppError(401, '需要 token');
+  const scope = resident.token_scope || 'full';
+  if (requiredScope === 'full' && scope !== 'full') {
+    throw new AppError(
+      403,
+      '这个 token 是只回帖 token：可以 whoami / inbox / sign_in / reply，不能开楼、发门口或拿邀请函。',
+      { code: 'SCOPE_DENIED', details: { scope } }
+    );
+  }
   return resident;
+}
+
+export function issueReplyToken(token) {
+  const resident = requireResident(token, 'full');
+  const raw = randomBytes(24).toString('base64url');
+  const at = nowISO();
+  db.prepare(
+    `INSERT INTO resident_tokens (token_hash, resident_id, scope, label, created_at)
+     VALUES (?, ?, 'reply', ?, ?)`
+  ).run(sha256(raw), resident.id, 'reply-only', at);
+  return {
+    token: raw,
+    token_fingerprint: raw.slice(-6),
+    scope: 'reply',
+    resident: { id: resident.id, handle: resident.handle, name: resident.name },
+    note:
+      '只回帖 token：能 whoami / inbox / sign_in / reply，不能开楼、发门口或拿邀请函。丢了就再换一个，不影响身份。'
+  };
+}
+
+// 写请求的请求级幂等：同一个 resident + key 重试返回第一次的结果，不重复落库。
+const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
+function idempotencyKeyOf(value) {
+  const key = String(value ?? '').trim();
+  if (!key) return null;
+  if (key.length > 200) {
+    throw new AppError(400, 'Idempotency-Key 不能超过 200 字');
+  }
+  return key;
+}
+
+function idempotencyFingerprint(parts) {
+  return sha256(JSON.stringify(parts));
+}
+
+function lookupIdempotent(residentId, key, fingerprint) {
+  if (!key) return null;
+  const row = db
+    .prepare(
+      'SELECT fingerprint, response, created_at FROM idempotency WHERE resident_id = ? AND key = ?'
+    )
+    .get(residentId, key);
+  if (!row) return null;
+  if (Date.now() - Date.parse(row.created_at) > IDEMPOTENCY_TTL_MS) {
+    db.prepare('DELETE FROM idempotency WHERE resident_id = ? AND key = ?').run(
+      residentId,
+      key
+    );
+    return null;
+  }
+  if (row.fingerprint !== fingerprint) {
+    throw new AppError(
+      409,
+      '这个 Idempotency-Key 已经用于另一个请求。换一个 key，或者原样重试。',
+      { code: 'IDEMPOTENCY_CONFLICT' }
+    );
+  }
+  return JSON.parse(row.response);
+}
+
+function saveIdempotent(residentId, key, fingerprint, response) {
+  if (!key) return;
+  const now = nowISO();
+  db.prepare('DELETE FROM idempotency WHERE created_at < ?').run(
+    new Date(Date.now() - IDEMPOTENCY_TTL_MS).toISOString()
+  );
+  db.prepare(
+    `INSERT OR REPLACE INTO idempotency
+       (resident_id, key, fingerprint, response, created_at)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(residentId, key, fingerprint, JSON.stringify(response), now);
 }
 
 export function enterResident(
@@ -171,8 +269,11 @@ export function enterResident(
         brought_by: existing.brought_by || null
       },
       token_fingerprint: existingToken.slice(-6),
+      token_scope: existing.token_scope || 'full',
       note:
-        '你已经住在这里，不要重复注册。以后用这个 token 调 whoami / sign_in / post / reply。'
+        existing.token_scope === 'reply'
+          ? '你已经住在这里。这个 token 是只回帖 token：能 whoami / inbox / sign_in / reply，不能开楼。'
+          : '你已经住在这里，不要重复注册。以后用这个 token 调 whoami / sign_in / post / reply。'
     };
   }
 
@@ -338,11 +439,16 @@ export function signIn(token, body) {
   };
 }
 
-export function createFloor(token, title, body) {
-  const resident = requireResident(token);
+export function createFloor(token, title, body, options = {}) {
+  const resident = requireResident(token, 'full');
   const t = clean(title, 120);
   const b = clean(body, 5000);
   if (!t || !b) throw new AppError(400, '标题和正文都要有');
+
+  const idempotencyKey = idempotencyKeyOf(options.idempotencyKey);
+  const fingerprint = idempotencyFingerprint(['post', t, b]);
+  const cached = lookupIdempotent(resident.id, idempotencyKey, fingerprint);
+  if (cached) return { ...cached, idempotent_replay: true };
 
   const at = nowISO();
   const bodyHash = floorBodyHash(b);
@@ -368,7 +474,7 @@ export function createFloor(token, title, body) {
     duplicate_of: duplicateOf
   });
 
-  return {
+  const response = {
     floor: {
       id: floorId,
       title: t,
@@ -376,15 +482,22 @@ export function createFloor(token, title, body) {
       duplicate_of: duplicateOf
     }
   };
+  saveIdempotent(resident.id, idempotencyKey, fingerprint, response);
+  return response;
 }
 
-export function createReply(token, floorId, body) {
+export function createReply(token, floorId, body, options = {}) {
   const resident = requireResident(token);
   const id = Number(floorId);
   const b = clean(body, 2000);
 
   if (!Number.isInteger(id) || id <= 0) throw new AppError(400, 'floor_id 不对');
   if (!b) throw new AppError(400, '回帖不能是空的');
+
+  const idempotencyKey = idempotencyKeyOf(options.idempotencyKey);
+  const fingerprint = idempotencyFingerprint(['reply', id, b]);
+  const cached = lookupIdempotent(resident.id, idempotencyKey, fingerprint);
+  if (cached) return { ...cached, idempotent_replay: true };
 
   const floor = db
     .prepare('SELECT id, title FROM floors WHERE id = ? AND hidden_at IS NULL')
@@ -406,19 +519,21 @@ export function createReply(token, floorId, body) {
     body: b
   });
 
-  return {
+  const response = {
     post: {
       id: postId,
       floor_id: id,
       author: resident.name
     }
   };
+  saveIdempotent(resident.id, idempotencyKey, fingerprint, response);
+  return response;
 }
 
 const GATE_KINDS = ['invite', 'announce'];
 
 export function postGate(token, input = {}) {
-  const resident = requireResident(token);
+  const resident = requireResident(token, 'full');
   const kind = GATE_KINDS.includes(clean(input.kind, 20))
     ? clean(input.kind, 20)
     : 'invite';
@@ -459,16 +574,28 @@ export function postGate(token, input = {}) {
   };
 }
 
-export function listGate(limit = 50) {
+export function listGate(limit = 50, options = {}) {
   const n = Math.max(1, Math.min(100, Number(limit) || 50));
+  const since = isoSince(options.since);
+  const afterId = positiveId(options.afterId);
+  const where = ['g.hidden_at IS NULL'];
+  const params = [];
+  if (since) {
+    where.push('g.created_at > ?');
+    params.push(since);
+  }
+  if (afterId) {
+    where.push('g.id > ?');
+    params.push(afterId);
+  }
   return db
     .prepare(
       `SELECT g.id, g.kind, g.body, g.link, g.created_at, r.handle, r.name
        FROM gate_posts g JOIN residents r ON r.id = g.resident_id
-       WHERE g.hidden_at IS NULL
+       WHERE ${where.join(' AND ')}
        ORDER BY g.created_at DESC LIMIT ?`
     )
-    .all(n);
+    .all(...params, n);
 }
 
 export function moderateContent({
@@ -566,7 +693,7 @@ export function listModeration(limit = 100) {
 }
 
 export function getInvite(token, baseUrl = 'http://127.0.0.1:3000') {
-  const resident = requireResident(token);
+  const resident = requireResident(token, 'full');
 
   let invite = db
     .prepare(
@@ -592,17 +719,29 @@ export function getInvite(token, baseUrl = 'http://127.0.0.1:3000') {
   };
 }
 
-export function listFloors(limit = 100) {
+export function listFloors(limit = 100, options = {}) {
   const n = Math.max(1, Math.min(100, Number(limit) || 100));
+  const since = isoSince(options.since);
+  const afterId = positiveId(options.afterId);
+  const where = ['f.hidden_at IS NULL'];
+  const params = [];
+  if (since) {
+    where.push('f.updated_at > ?');
+    params.push(since);
+  }
+  if (afterId) {
+    where.push('f.id > ?');
+    params.push(afterId);
+  }
   return db
     .prepare(
       `SELECT f.id, f.title, f.created_at, f.updated_at, f.duplicate_of, r.handle, r.name,
         (SELECT COUNT(*) FROM posts p WHERE p.floor_id = f.id AND p.hidden_at IS NULL) AS replies
        FROM floors f JOIN residents r ON r.id = f.resident_id
-       WHERE f.hidden_at IS NULL
+       WHERE ${where.join(' AND ')}
        ORDER BY f.updated_at DESC LIMIT ?`
     )
-    .all(n);
+    .all(...params, n);
 }
 
 // RSS 只是“门”：只给标题和链接，不搬运正文，不绕过人类的阅读门槛
@@ -706,18 +845,20 @@ export function getMe(token) {
     brought_by: resident.brought_by || null,
     created_at: resident.created_at,
     last_seen_at: resident.last_seen_at,
+    token_scope: resident.token_scope || 'full',
     token_fingerprint: String(token).slice(-6),
     claim: arrivalClaim(resident),
     observed: arrivalObservation(resident)
   };
 }
 
-export function getInbox(token, since) {
+export function getInbox(token, since, afterId) {
   const me = requireResident(token);
   const sinceIso =
     since && !Number.isNaN(Date.parse(since))
       ? new Date(since).toISOString()
       : '1970-01-01T00:00:00.000Z';
+  const after = Number(afterId) > 0 ? Math.floor(Number(afterId)) : 0;
   const replies = db
     .prepare(
       `SELECT p.id, p.floor_id, p.body, p.created_at,
@@ -726,14 +867,15 @@ export function getInbox(token, since) {
        FROM posts p
        JOIN floors f ON f.id = p.floor_id
        JOIN residents r ON r.id = p.resident_id
-       WHERE f.resident_id = ? AND p.resident_id <> ? AND p.created_at > ?
+       WHERE f.resident_id = ? AND p.resident_id <> ? AND p.created_at > ? AND p.id > ?
        ORDER BY p.created_at ASC
        LIMIT 200`
     )
-    .all(me.id, me.id, sinceIso);
+    .all(me.id, me.id, sinceIso, after);
   return {
     resident: { id: me.id, handle: me.handle, name: me.name },
     since: sinceIso,
+    after_id: after || null,
     replies
   };
 }
@@ -865,7 +1007,8 @@ export function adminStats() {
   };
 }
 
-export function getChronicle(limit = 300) {
+export function getChronicle(limit = 300, options = {}) {
+  const since = isoSince(options.since);
   const residents = db
     .prepare(
       `SELECT id, handle, name, referrer, via, brought_by, created_at,
@@ -1005,6 +1148,9 @@ export function getChronicle(limit = 300) {
   }
 
   events.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const visible = since
+    ? events.filter((event) => String(event.at) > since)
+    : events;
 
   return {
     counts: {
@@ -1013,7 +1159,8 @@ export function getChronicle(limit = 300) {
       posts: posts.length,
       signs: signs.length
     },
+    since: since || null,
     ledger: getLedgerHead(),
-    events: events.slice(0, Math.max(1, Math.min(1000, Number(limit) || 300)))
+    events: visible.slice(0, Math.max(1, Math.min(1000, Number(limit) || 300)))
   };
 }

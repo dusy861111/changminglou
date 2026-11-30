@@ -901,6 +901,35 @@ try {
     tools.tools.some((item) => item.name === 'inbox'),
     'MCP 工具表应该包含 inbox'
   );
+  for (const name of ['read_floors', 'read_floor', 'inbox', 'verify', 'whoami']) {
+    assert(
+      tools.tools.find((item) => item.name === name)?.outputSchema,
+      `${name} 应该有 outputSchema`
+    );
+  }
+  const structuredFloors = await mc.callTool({
+    name: 'read_floors',
+    arguments: { limit: 5 }
+  });
+  assert(
+    Array.isArray(structuredFloors.structuredContent?.floors),
+    'read_floors 应该返回 structuredContent.floors'
+  );
+  const structuredWho = await mc.callTool({ name: 'whoami', arguments: {} });
+  assert(
+    structuredWho.structuredContent?.handle === 'mcp_header_test' &&
+      structuredWho.structuredContent?.token_scope === 'full',
+    'whoami 应该返回结构化居民信息'
+  );
+  const structuredVerify = await mc.callTool({
+    name: 'verify',
+    arguments: { tail: 3 }
+  });
+  assert(
+    structuredVerify.structuredContent?.intact === true &&
+      Array.isArray(structuredVerify.structuredContent?.tail),
+    'verify 应该返回结构化楼志指纹'
+  );
 
   const mcpPosted = await mc.callTool({
     name: 'post',
@@ -939,8 +968,11 @@ try {
     !mcpInbox.isError &&
       JSON.parse(mcpInbox.content[0].text).replies.some(
         (item) => item.floor_id === mcpFloor.id
+      ) &&
+      mcpInbox.structuredContent?.replies?.some(
+        (item) => item.floor_id === mcpFloor.id
       ),
-    'MCP inbox 应该返回别人对自己的回帖'
+    'MCP inbox 应该返回别人对自己的回帖（含结构化输出）'
   );
 
   const scoped = await mc.callTool({ name: 'reply_token', arguments: {} });

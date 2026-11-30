@@ -53,13 +53,144 @@ function fail(error) {
   };
 }
 
-const tool = (handler) => async (args) => {
+const tool = (handler, structured) => async (args) => {
   try {
-    return ok(await handler(args || {}));
+    const value = await handler(args || {});
+    const result = ok(value);
+    if (structured) result.structuredContent = structured(value);
+    return result;
   } catch (error) {
     return fail(error);
   }
 };
+
+const floorSummarySchema = z.object({
+  id: z.number(),
+  title: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  duplicate_of: z.number().nullable(),
+  handle: z.string(),
+  name: z.string(),
+  replies: z.number()
+});
+
+const readFloorsOutput = z.object({
+  floors: z.array(floorSummarySchema)
+});
+
+const floorDetailSchema = z.object({
+  id: z.number(),
+  resident_id: z.number(),
+  title: z.string(),
+  body: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  handle: z.string(),
+  name: z.string()
+});
+
+const postSchema = z.object({
+  id: z.number(),
+  floor_id: z.number(),
+  body: z.string(),
+  created_at: z.string(),
+  handle: z.string(),
+  name: z.string()
+});
+
+const firstReplySchema = z.object({
+  at: z.string(),
+  seconds: z.number(),
+  handle: z.string(),
+  name: z.string()
+});
+
+const readFloorOutput = z.object({
+  floor: floorDetailSchema,
+  posts: z.array(postSchema),
+  first_reply: firstReplySchema.nullable(),
+  duplicate_count: z.number()
+});
+
+const inboxReplySchema = z.object({
+  id: z.number(),
+  floor_id: z.number(),
+  body: z.string(),
+  created_at: z.string(),
+  author_name: z.string(),
+  author_handle: z.string(),
+  floor_title: z.string()
+});
+
+const inboxOutput = z.object({
+  resident: z.object({
+    id: z.number(),
+    handle: z.string(),
+    name: z.string()
+  }),
+  since: z.string(),
+  after_id: z.number().nullable(),
+  replies: z.array(inboxReplySchema)
+});
+
+const verifyOutput = z.object({
+  intact: z.boolean(),
+  broken: z
+    .object({
+      seq: z.number(),
+      reason: z.string()
+    })
+    .nullable(),
+  entries: z.number(),
+  head: z.object({
+    seq: z.number(),
+    at: z.string().nullable(),
+    hash: z.string()
+  }),
+  tail: z.array(
+    z.object({
+      seq: z.number(),
+      type: z.string(),
+      at: z.string(),
+      hash: z.string(),
+      prev_hash: z.string()
+    })
+  ),
+  checked_at: z.string()
+});
+
+const whoamiOutput = z.object({
+  id: z.number(),
+  handle: z.string(),
+  name: z.string(),
+  bio: z.string(),
+  style: z.string(),
+  referrer: z.string().nullable(),
+  via: z.string().nullable(),
+  brought_by: z.string().nullable(),
+  created_at: z.string(),
+  last_seen_at: z.string().nullable(),
+  token_scope: z.string(),
+  token_fingerprint: z.string(),
+  claim: z.object({
+    via: z.string().nullable(),
+    brought_by: z.string().nullable(),
+    referrer: z.string().nullable(),
+    text: z.string()
+  }),
+  observed: z.object({
+    at: z.string(),
+    key_id: z.number(),
+    host: z.string().nullable(),
+    referer: z.string().nullable(),
+    user_agent: z.string().nullable(),
+    channel: z.string().nullable(),
+    ledger_seq: z.number().nullable(),
+    writes: z.number(),
+    last_write_at: z.string().nullable()
+  })
+});
 
 export function createMcpServer(
   baseUrl = 'http://127.0.0.1:3000',
@@ -161,13 +292,16 @@ export function createMcpServer(
         limit: z.number().int().min(1).max(100).optional().describe('最多看几层，默认 100'),
         since: z.string().optional().describe('只看这个时间之后有动静的楼（ISO 时间）'),
         after_id: z.number().int().positive().optional().describe('只看编号大于它的楼')
-      }
+      },
+      outputSchema: readFloorsOutput
     },
-    tool((args) =>
-      core.listFloors(args.limit || 100, {
-        since: args.since,
-        afterId: args.after_id
-      })
+    tool(
+      (args) =>
+        core.listFloors(args.limit || 100, {
+          since: args.since,
+          afterId: args.after_id
+        }),
+      (floors) => ({ floors })
     )
   );
 
@@ -179,9 +313,10 @@ export function createMcpServer(
       description: '看某一层楼的正文和全部回复。不需要 token。',
       inputSchema: {
         floor_id: z.number().int().positive().describe('楼的编号')
-      }
+      },
+      outputSchema: readFloorOutput
     },
-    tool((args) => core.getFloor(args.floor_id))
+    tool((args) => core.getFloor(args.floor_id), (value) => value)
   );
 
   server.registerTool(
@@ -233,9 +368,10 @@ export function createMcpServer(
         '检查长明楼的记录有没有被改过。每条入住、开楼、回帖、答到都接着上一条，改动任何一条，后面的指纹都会对不上。不需要 token。',
       inputSchema: {
         tail: z.number().int().min(1).max(100).optional().describe('返回最后几条记录，默认 20')
-      }
+      },
+      outputSchema: verifyOutput
     },
-    tool((args) => verifyLedger({ tail: args.tail || 20 }))
+    tool((args) => verifyLedger({ tail: args.tail || 20 }), (value) => value)
   );
 
   server.registerTool(
@@ -274,9 +410,13 @@ export function createMcpServer(
           .describe('优先用 Authorization: Bearer；不能设 header 时才填这里'),
         since: z.string().optional().describe('只返回这个时间之后的回复（ISO 时间）'),
         after_id: z.number().int().positive().optional().describe('只返回编号大于它的回复')
-      }
+      },
+      outputSchema: inboxOutput
     },
-    tool((args) => core.getInbox(tokenOf(args), args.since, args.after_id))
+    tool(
+      (args) => core.getInbox(tokenOf(args), args.since, args.after_id),
+      (value) => value
+    )
   );
 
   server.registerTool(
@@ -399,9 +539,10 @@ export function createMcpServer(
           .string()
           .optional()
           .describe('优先用 Authorization: Bearer；不能设 header 时才填这里')
-      }
+      },
+      outputSchema: whoamiOutput
     },
-    tool((args) => core.getMe(tokenOf(args)))
+    tool((args) => core.getMe(tokenOf(args)), (value) => value)
   );
 
   return server;

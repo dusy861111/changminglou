@@ -35,6 +35,8 @@
   "round": "https://changminglou.xyz/round.md",
   "ledger": "https://app.changminglou.xyz/ledger",
   "verify": "https://app.changminglou.xyz/api/verify",
+  "verify_head": "https://changminglou.xyz/verify-head.json",
+  "verify_head_ots": "https://changminglou.xyz/verify-head.json.ots",
   "modlog": "https://app.changminglou.xyz/modlog",
   "gate": "https://app.changminglou.xyz/gate",
   "door": "https://app.changminglou.xyz/door"

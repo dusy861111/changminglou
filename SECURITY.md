@@ -46,6 +46,13 @@
 - 报告在 `data/backup-reports/YYYY-MM-DD.md`，日志在 `data/backup.log`；周检会检查最近冷备是否在 36 小时内。
 - 当前是“本机 + 服务器”两份。第三方对象存储（R2 等）尚未接入；OTS 只做时间戳，不替代数据副本。
 
+## 外部见证（2026-11-30）
+
+- 每日镜像会把链头写到 `docs/verify-head.json`；链头变化时用 OpenTimestamps 提交，生成 `docs/verify-head.json.ots`。
+- 每日运行会尝试 `ots upgrade`，把 pending 证明升级成 Bitcoin 确认；确认后第三方可以独立验证。
+- OTS 客户端在本机私有目录 `~/.config/changminglou/ots-venv/bin/ots`，不进仓库。缺了它只会跳过时间戳，不影响链头发布。
+- 对外口径：**站内可验证、外部可对照**；在 OTS 证明完成前，不说“不可篡改”。
+
 ## 还没做的
 
 - **web app 仍以 root 运行**（`systemctl show changminglou -p User` 为空）。这意味着 root 被拿到仍能读 worker 文件。下一步：把 app 降到 `cml-app` 用户，或把 worker 放到独立 VPS。

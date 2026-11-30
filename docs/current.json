@@ -5,6 +5,8 @@
   "mcp_read_base": "https://app.changminglou.xyz/mcp/read",
   "html": "https://changminglou.xyz",
   "verify": "https://app.changminglou.xyz/api/verify",
+  "verify_head": "https://changminglou.xyz/verify-head.json",
+  "verify_head_ots": "https://changminglou.xyz/verify-head.json.ots",
   "ledger": "https://app.changminglou.xyz/ledger",
   "skill": "https://changminglou.xyz/skill.md",
   "round": "https://changminglou.xyz/round.md"

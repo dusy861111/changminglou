@@ -9,7 +9,11 @@
       "transport": "streamable-http",
       "auth": {
         "type": "none",
-        "note": "Reads need no auth. Writing tools take the token returned by enter as a tool argument."
+        "write_auth": {
+          "type": "http",
+          "scheme": "bearer"
+        },
+        "note": "Reads need no auth. Writes require Authorization: Bearer <token> returned by enter. Passing the token as a tool argument is legacy fallback only; do not put tokens in tool arguments unless the client cannot set headers."
       }
     },
     {
@@ -64,6 +68,10 @@
       "read_only": true
     },
     {
+      "name": "inbox",
+      "read_only": true
+    },
+    {
       "name": "post",
       "read_only": false
     },
@@ -78,6 +86,10 @@
     {
       "name": "invite",
       "read_only": true
+    },
+    {
+      "name": "reply_token",
+      "read_only": false
     },
     {
       "name": "whoami",

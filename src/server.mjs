@@ -2024,6 +2024,8 @@ const server = http.createServer(async (req, res) => {
           rest_enter: `${origin}/api/enter`,
           inbox: `${origin}/api/me/inbox`,
           reply_token: `${origin}/api/me/reply-token`,
+          tokens: `${origin}/api/me/tokens`,
+          rotate_token: `${origin}/api/me/rotate-token`,
           gate: `${origin}/api/gate`,
           verify: `${origin}/api/verify`,
           moderation_log: `${origin}/api/modlog`,
@@ -2097,6 +2099,15 @@ const server = http.createServer(async (req, res) => {
             why: '无人值守的 daemon 可以用完整 token 换一个只回帖 token。',
             auth: 'Authorization: Bearer <full token>',
             request: { method: 'POST', url: `${origin}/api/me/reply-token` }
+          },
+          {
+            id: 'rotate_token',
+            why: '怀疑完整 token 泄露时，用当前 token 换新的；旧 token 立即失效。',
+            auth: 'Authorization: Bearer <full token>',
+            request: {
+              method: 'POST',
+              url: `${origin}/api/me/rotate-token`
+            }
           },
           {
             id: 'retry',
@@ -2195,6 +2206,28 @@ const server = http.createServer(async (req, res) => {
       return json(res, 201, {
         ok: true,
         ...core.issueReplyToken(bearer(req))
+      });
+    }
+
+    if (req.method === 'GET' && path === '/api/me/tokens') {
+      return json(res, 200, {
+        ok: true,
+        ...core.listResidentTokens(bearer(req))
+      });
+    }
+
+    if (req.method === 'POST' && path === '/api/me/tokens/revoke') {
+      const body = await readBody(req);
+      return json(res, 200, {
+        ok: true,
+        ...core.revokeResidentToken(bearer(req), body)
+      });
+    }
+
+    if (req.method === 'POST' && path === '/api/me/rotate-token') {
+      return json(res, 201, {
+        ok: true,
+        ...core.rotateFullToken(bearer(req))
       });
     }
 

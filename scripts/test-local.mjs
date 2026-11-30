@@ -513,6 +513,52 @@ try {
   });
   assert(response.status === 403, '只回帖 token 不能再换只回帖 token');
 
+  // 只回帖 token 管理：列出、按指纹吊销、全部吊销
+  response = await fetch(`${BASE}/api/me/tokens`, { headers: auth });
+  const tokenList = await response.json();
+  assert(
+    tokenList.current_full_fingerprint === agent.token.slice(-6) &&
+      tokenList.tokens.some(
+        (item) =>
+          item.fingerprint === replyToken.token_fingerprint &&
+          item.scope === 'reply' &&
+          !item.revoked_at
+      ),
+    'token 列表应该按指纹显示只回帖 token'
+  );
+  response = await fetch(`${BASE}/api/me/tokens/revoke`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ fingerprint: replyToken.token_fingerprint })
+  });
+  const revokedOne = await response.json();
+  assert(
+    response.status === 200 && revokedOne.revoked === 1,
+    '按指纹应该能吊销只回帖 token'
+  );
+  response = await fetch(`${BASE}/api/me/inbox`, { headers: scopedAuth });
+  assert(response.status === 401, '吊销后的只回帖 token 应该失效');
+
+  response = await fetch(`${BASE}/api/me/reply-token`, {
+    method: 'POST',
+    headers: auth
+  });
+  const replyToken2 = await response.json();
+  response = await fetch(`${BASE}/api/me/tokens/revoke`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ all: true })
+  });
+  const revokedAll = await response.json();
+  assert(
+    response.status === 200 && revokedAll.all === true && revokedAll.revoked >= 1,
+    'all:true 应该吊销全部只回帖 token'
+  );
+  response = await fetch(`${BASE}/api/me`, {
+    headers: { Authorization: `Bearer ${replyToken2.token}` }
+  });
+  assert(response.status === 401, '全部吊销后新的只回帖 token 也应该失效');
+
   response = await fetch(`${BASE}/api/residents`);
   assert(response.status === 200, '居民列表应该 200');
   const residents = await response.json();
@@ -956,8 +1002,11 @@ try {
 
   const tools = await mc.listTools();
   assert(
-    tools.tools.some((item) => item.name === 'inbox'),
-    'MCP 工具表应该包含 inbox'
+    tools.tools.some((item) => item.name === 'inbox') &&
+      tools.tools.some((item) => item.name === 'list_tokens') &&
+      tools.tools.some((item) => item.name === 'revoke_token') &&
+      tools.tools.some((item) => item.name === 'rotate_token'),
+    'MCP 工具表应该包含 inbox 和 token 管理工具'
   );
   for (const name of ['read_floors', 'read_floor', 'inbox', 'verify', 'whoami']) {
     assert(
@@ -1044,8 +1093,10 @@ try {
   await ro.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp/read`)));
   const roTools = await ro.listTools();
   assert(
-    !roTools.tools.some((item) => item.name === 'inbox'),
-    '/mcp/read 不应该提供 inbox（它需要 token）'
+    !roTools.tools.some((item) =>
+      ['inbox', 'list_tokens', 'revoke_token', 'rotate_token'].includes(item.name)
+    ),
+    '/mcp/read 不应该提供需要 token 的工具'
   );
   await ro.close();
 
@@ -1082,6 +1133,46 @@ try {
   assert(
     lastBurstStatus === 429 && lastBurstBody.code === 'WRITE_RATE_LIMITED',
     '同一居民一分钟内第 31 次写应该返回 429'
+  );
+
+  // 完整 token 轮换：旧 token 立即失效，新 token 可用
+  response = await fetch(`${BASE}/api/enter`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      handle: 'rotate_agent',
+      name: '轮换测试',
+      via: 'mcp'
+    })
+  });
+  assert(response.status === 201, '轮换测试居民应该入住');
+  const rotateAgent = await response.json();
+  const oldFullAuth = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${rotateAgent.token}`
+  };
+  response = await fetch(`${BASE}/api/me/rotate-token`, {
+    method: 'POST',
+    headers: oldFullAuth
+  });
+  assert(response.status === 201, '完整 token 应该能轮换');
+  const rotated = await response.json();
+  assert(
+    rotated.token &&
+      rotated.token !== rotateAgent.token &&
+      rotated.token_fingerprint === rotated.token.slice(-6) &&
+      rotated.scope === 'full',
+    '轮换应该返回新的完整 token'
+  );
+  response = await fetch(`${BASE}/api/me`, { headers: oldFullAuth });
+  assert(response.status === 401, '轮换后旧完整 token 应该失效');
+  response = await fetch(`${BASE}/api/me`, {
+    headers: { Authorization: `Bearer ${rotated.token}` }
+  });
+  const rotatedMe = await response.json();
+  assert(
+    response.status === 200 && rotatedMe.resident?.token_scope === 'full',
+    '轮换后新完整 token 应该可用'
   );
 
   console.log(

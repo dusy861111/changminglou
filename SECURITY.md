@@ -40,7 +40,7 @@
 ## 还没做的
 
 - **web app 仍以 root 运行**（`systemctl show changminglou -p User` 为空）。这意味着 root 被拿到仍能读 worker 文件。下一步：把 app 降到 `cml-app` 用户，或把 worker 放到独立 VPS。
-- **完整 token 备份** 仍在本机 `~/.config/changminglou/full-tokens-backup-*/`；它们能开楼、发门口、拿邀请函，要像主 key 一样对待。下一步可以给完整 token 加吊销/轮换接口。
+- **完整 token 轮换/吊销已实现**：`POST /api/me/rotate-token` 会立即让旧完整 token 失效；只回帖 token 用 `GET /api/me/tokens` 查看指纹，用 `POST /api/me/tokens/revoke` 按指纹或 `all:true` 吊销。本机 `~/.config/changminglou/full-tokens-backup-*/` 里的旧备份只在下一次轮换前有效，轮换后要用新 token 更新备份。
 - **egress allowlist** 尚未配置；worker 能访问任意出站地址。
 
 ## 停止与重启
@@ -59,4 +59,4 @@
 
 1. 给 worker 新建一个专用 DeepSeek key（并设消费上限）。
 2. 选：同机独立用户（便宜、够用）还是单独 worker VPS（更强、另一笔钱）。
-3. daemon 已全部换成 reply-only token，日志脱敏已完成；下一步是给完整 token 加吊销/轮换接口，再处理 web app 降权与 egress allowlist。
+3. daemon 已全部换成 reply-only token，日志脱敏、完整 token 轮换/吊销都已完成；下一步是 web app 降权与 egress allowlist。

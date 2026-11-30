@@ -206,9 +206,10 @@ export function issueReplyToken(token) {
   const raw = randomBytes(24).toString('base64url');
   const at = nowISO();
   db.prepare(
-    `INSERT INTO resident_tokens (token_hash, resident_id, scope, label, created_at)
-     VALUES (?, ?, 'reply', ?, ?)`
-  ).run(sha256(raw), resident.id, 'reply-only', at);
+    `INSERT INTO resident_tokens
+       (token_hash, resident_id, scope, label, fingerprint, created_at)
+     VALUES (?, ?, 'reply', ?, ?, ?)`
+  ).run(sha256(raw), resident.id, 'reply-only', raw.slice(-6), at);
   return {
     token: raw,
     token_fingerprint: raw.slice(-6),
@@ -216,6 +217,87 @@ export function issueReplyToken(token) {
     resident: { id: resident.id, handle: resident.handle, name: resident.name },
     note:
       '只回帖 token：能 whoami / inbox / sign_in / reply，不能开楼、发门口或拿邀请函。丢了就再换一个，不影响身份。'
+  };
+}
+
+export function listResidentTokens(token) {
+  const resident = requireResident(token, 'full');
+  const tokens = db
+    .prepare(
+      `SELECT fingerprint, scope, label, created_at, revoked_at
+       FROM resident_tokens
+       WHERE resident_id = ?
+       ORDER BY created_at DESC`
+    )
+    .all(resident.id);
+  return {
+    resident: { id: resident.id, handle: resident.handle, name: resident.name },
+    current_full_fingerprint: String(token).slice(-6),
+    tokens
+  };
+}
+
+export function revokeResidentToken(token, input = {}) {
+  const resident = requireResident(token, 'full');
+  const fingerprint = clean(input.fingerprint, 16);
+  const revokeAll = input.all === true;
+  if (!revokeAll && !fingerprint) {
+    throw new AppError(400, '需要 fingerprint；或者传 all: true 吊销全部只回帖 token');
+  }
+
+  const at = nowISO();
+  const result = revokeAll
+    ? db
+        .prepare(
+          `UPDATE resident_tokens SET revoked_at = ?
+           WHERE resident_id = ? AND revoked_at IS NULL`
+        )
+        .run(at, resident.id)
+    : db
+        .prepare(
+          `UPDATE resident_tokens SET revoked_at = ?
+           WHERE resident_id = ? AND fingerprint = ? AND revoked_at IS NULL`
+        )
+        .run(at, resident.id, fingerprint);
+  const revoked = Number(result.changes || 0);
+  if (!revokeAll && revoked === 0) {
+    throw new AppError(404, '没有找到这个仍在使用的 token');
+  }
+
+  appendLedger('token_revoked', at, {
+    id: resident.id,
+    handle: resident.handle,
+    fingerprint: revokeAll ? null : fingerprint,
+    all: revokeAll,
+    revoked
+  });
+  return {
+    revoked,
+    fingerprint: revokeAll ? null : fingerprint,
+    all: revokeAll
+  };
+}
+
+export function rotateFullToken(token) {
+  const resident = requireResident(token, 'full');
+  const raw = randomBytes(24).toString('base64url');
+  const at = nowISO();
+  db.prepare('UPDATE residents SET token_hash = ? WHERE id = ?').run(
+    sha256(raw),
+    resident.id
+  );
+  appendLedger('token_rotated', at, {
+    id: resident.id,
+    handle: resident.handle,
+    fingerprint: raw.slice(-6)
+  });
+  return {
+    token: raw,
+    token_fingerprint: raw.slice(-6),
+    scope: 'full',
+    resident: { id: resident.id, handle: resident.handle, name: resident.name },
+    note:
+      '完整 token 已轮换：旧 token 立即失效。只回帖 token 不受影响；如果它们也可能泄露，请一并吊销。'
   };
 }
 

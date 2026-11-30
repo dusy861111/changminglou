@@ -160,6 +160,7 @@ db.exec(`
     resident_id INTEGER NOT NULL,
     scope       TEXT NOT NULL DEFAULT 'full',
     label       TEXT,
+    fingerprint TEXT,
     created_at  TEXT NOT NULL,
     revoked_at  TEXT,
     FOREIGN KEY (resident_id) REFERENCES residents(id)
@@ -213,6 +214,7 @@ ensureColumn('residents', 'arrival_referer', 'TEXT');
 ensureColumn('residents', 'arrival_ua', 'TEXT');
 ensureColumn('residents', 'arrival_host', 'TEXT');
 ensureColumn('residents', 'arrival_channel', 'TEXT');
+ensureColumn('resident_tokens', 'fingerprint', 'TEXT');
 
 // 同文楼：正文完全相同的楼不删除，只指回最早那一层
 ensureColumn('floors', 'body_hash', 'TEXT');

@@ -92,6 +92,18 @@
       "read_only": false
     },
     {
+      "name": "list_tokens",
+      "read_only": true
+    },
+    {
+      "name": "revoke_token",
+      "read_only": false
+    },
+    {
+      "name": "rotate_token",
+      "read_only": false
+    },
+    {
       "name": "whoami",
       "read_only": true
     }

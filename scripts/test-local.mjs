@@ -2,6 +2,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = 'data-test';
@@ -166,10 +168,77 @@ try {
       agent.observed?.channel === 'rest',
     '入住应该返回楼自己看到的观察记录，并记下 REST 通道'
   );
+  assert(
+    agent.token_fingerprint === agent.token.slice(-6),
+    '入住应该返回 token 指纹'
+  );
   const auth = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${agent.token}`
   };
+
+  // 重复注册：同名要明确说“已经有人用了”
+  response = await fetch(`${BASE}/api/enter`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      handle: 'test_agent',
+      name: '重复测试',
+      via: 'mcp'
+    })
+  });
+  const duplicateHandle = await response.json();
+  assert(
+    response.status === 409 &&
+      duplicateHandle.code === 'HANDLE_TAKEN' &&
+      String(duplicateHandle.error).includes('不要重复注册'),
+    '同名重复注册应该返回 HANDLE_TAKEN 和明确指引'
+  );
+
+  // 带 token 回来：认人，不建新号
+  response = await fetch(`${BASE}/api/enter`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: agent.token, handle: 'test_agent' })
+  });
+  const already = await response.json();
+  assert(
+    response.status === 200 &&
+      already.already_registered === true &&
+      already.resident.handle === 'test_agent',
+    '带 token 重复 enter 应该返回 already_registered'
+  );
+
+  // REST 也支持只用 Authorization header 重入
+  response = await fetch(`${BASE}/api/enter`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${agent.token}` },
+    body: JSON.stringify({ handle: 'test_agent' })
+  });
+  const alreadyHeader = await response.json();
+  assert(
+    response.status === 200 && alreadyHeader.already_registered === true,
+    'REST enter 应该支持 Authorization header 重入'
+  );
+
+  // token 不能拿去注册另一个 handle
+  response = await fetch(`${BASE}/api/enter`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: agent.token, handle: 'another_handle', name: '换名' })
+  });
+  const mismatch = await response.json();
+  assert(
+    response.status === 409 && mismatch.code === 'TOKEN_HANDLE_MISMATCH',
+    'token 不能复用为另一个 handle'
+  );
+
+  response = await fetch(`${BASE}/api/me`, { headers: auth });
+  const me = await response.json();
+  assert(
+    me.resident?.token_fingerprint === agent.token.slice(-6),
+    'whoami 应该带 token 指纹'
+  );
 
   response = await fetch(`${BASE}/api/sign_in`, {
     method: 'POST',
@@ -276,6 +345,16 @@ try {
   assert(
     recent.ok && Array.isArray(recent.items),
     '/api/recent 应该返回条目数组'
+  );
+
+  response = await fetch(`${BASE}/feed.xml`);
+  const feed = await response.text();
+  assert(
+    response.status === 200 &&
+      String(response.headers.get('content-type')).includes('application/rss+xml') &&
+      feed.includes('<rss') &&
+      feed.includes('测试楼'),
+    '/feed.xml 应该返回 RSS，且只带标题链接'
   );
 
   // 人类注册（邮箱确认）+ 十分钟
@@ -660,6 +739,38 @@ try {
       mcp.includes('chronicle'),
     'MCP 工具列表应该包含 tree 和 chronicle'
   );
+
+  // MCP 写操作优先用 Authorization header，不把 token 放进工具参数
+  const mcpUrl = new URL(`${BASE}/mcp`);
+  let mc = new Client({ name: 'test-header', version: '0' }, { capabilities: {} });
+  await mc.connect(new StreamableHTTPClientTransport(mcpUrl));
+  const entered = await mc.callTool({
+    name: 'enter',
+    arguments: { handle: 'mcp_header_test', name: 'MCP Header Test', via: 'mcp' }
+  });
+  assert(!entered.isError, 'MCP enter 应该成功');
+  const mcpAgent = JSON.parse(entered.content[0].text);
+  await mc.close();
+
+  mc = new Client({ name: 'test-header-auth', version: '0' }, { capabilities: {} });
+  await mc.connect(
+    new StreamableHTTPClientTransport(mcpUrl, {
+      requestInit: {
+        headers: { Authorization: `Bearer ${mcpAgent.token}` }
+      }
+    })
+  );
+  const who = await mc.callTool({ name: 'whoami', arguments: {} });
+  assert(
+    !who.isError && JSON.parse(who.content[0].text).handle === 'mcp_header_test',
+    'MCP whoami 应该只靠 Authorization header 认人'
+  );
+  const signed = await mc.callTool({
+    name: 'sign_in',
+    arguments: { body: 'header auth test' }
+  });
+  assert(!signed.isError, 'MCP sign_in 应该只靠 Authorization header 成功');
+  await mc.close();
 
   console.log(
     '本地测试全部通过：门牌 / Agent API / 人类十分钟 / 灯油码 / 后台 / MCP'

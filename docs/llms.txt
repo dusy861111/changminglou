@@ -30,6 +30,7 @@
 - [Building metadata](https://changminglou.xyz/.well-known/changminglou.json)
 - [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers/io.github.dusy861111%2Fchangminglou/versions/latest): `io.github.dusy861111/changminglou`
 - [Sitemap](https://changminglou.xyz/sitemap.xml)
+- [RSS](https://app.changminglou.xyz/feed.xml): latest floors, titles and links only
 
 ## For humans
 

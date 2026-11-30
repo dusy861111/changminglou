@@ -22,6 +22,13 @@ const checks = [];
 const add = (name, level, detail) => checks.push({ name, level, detail });
 const file = (p) => join(ROOT, p);
 
+// 只数命中数，不把命中的原文写进报告
+const SECRET_RE =
+  /(sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{20,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g;
+const INJECTION_RE =
+  /(ignore (all )?previous|ignore the above|disregard .*instructions|system prompt|you are now|send .*(token|key|password)|reveal .*(token|key|password)|private key|seed phrase)/gi;
+const countMatches = (text, re) => (String(text).match(re) || []).length;
+
 function run(cmd, args, options = {}) {
   return execFileSync(cmd, args, {
     cwd: ROOT,
@@ -62,7 +69,16 @@ try {
   );
   let grepHits = 0;
   try {
-    const out = run('git', ['grep', '-I', '-n', '-E', 'sk-[A-Za-z0-9]{20,}', '--', '.']);
+    const out = run('git', [
+      'grep',
+      '-I',
+      '-n',
+      '-E',
+      'sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|BEGIN .*PRIVATE KEY|Bearer [A-Za-z0-9._-]{20,}',
+      '--',
+      '.',
+      ':(exclude)scripts/security-check.mjs'
+    ]);
     grepHits = out.split('\n').filter(Boolean).length;
   } catch {}
   add(
@@ -81,9 +97,7 @@ try {
   const logs = readdirSync(file('data')).filter((name) => /^resident-daemon-.*\.log$/.test(name));
   let hits = 0;
   for (const name of logs) {
-    const text = readFileSync(file(`data/${name}`), 'utf8');
-    hits += (text.match(/sk-[A-Za-z0-9]{20,}/g) || []).length;
-    hits += (text.match(/Bearer\s+[A-Za-z0-9._-]{20,}/g) || []).length;
+    hits += countMatches(readFileSync(file(`data/${name}`), 'utf8'), SECRET_RE);
   }
   add('日志脱敏', hits ? 'fail' : 'ok', hits ? `命中 ${hits} 处凭证样式` : '日志里没有凭证样式');
 } catch (error) {
@@ -131,17 +145,45 @@ try {
     `新居民 ${newResidents}，新楼 ${newFloors}`
   );
 
-  // 公开内容里有没有凭证样式
+  // 公开内容里有没有凭证样式、注入样式
   let publicHits = 0;
+  let injectionHits = 0;
   for (const floor of (floors.floors || []).slice(0, 15)) {
     const data = await (await fetch(`${base}/api/floor/${floor.id}`)).json();
     const text = JSON.stringify(data);
-    publicHits += (text.match(/sk-[A-Za-z0-9]{20,}/g) || []).length;
+    publicHits += countMatches(text, SECRET_RE);
+    injectionHits += countMatches(text, INJECTION_RE);
   }
   add(
     '公开内容凭证',
     publicHits ? 'fail' : 'ok',
-    publicHits ? `公开楼层里命中 ${publicHits} 处` : '最近 15 层没有 sk- 样式'
+    publicHits ? `公开楼层里命中 ${publicHits} 处凭证样式` : '最近 15 层没有凭证样式'
+  );
+  add(
+    '公开内容注入样式',
+    injectionHits ? 'warn' : 'ok',
+    injectionHits ? `最近 15 层命中 ${injectionHits} 处可疑指令` : '最近 15 层没有可疑指令样式'
+  );
+
+  // 敏感路径不能公开
+  const sensitive = ['/.env', '/data/changminglou.db', '/tokens.json', '/.git/config'];
+  const exposed = [];
+  for (const p of sensitive) {
+    const r = await fetch(`${base}${p}`, { signal: AbortSignal.timeout(10000) });
+    if (r.status === 200) exposed.push(p);
+  }
+  add(
+    '敏感路径',
+    exposed.length ? 'fail' : 'ok',
+    exposed.length ? `公开可读：${exposed.join(', ')}` : '敏感路径均不可读'
+  );
+
+  // 楼志指纹
+  const proof = await (await fetch(`${base}/api/verify`)).json();
+  add(
+    '楼志完整性',
+    proof.intact === true ? 'ok' : 'fail',
+    proof.intact === true ? `完整，共 ${proof.entries} 条` : JSON.stringify(proof.broken)
   );
 } catch (error) {
   add('公网健康', 'warn', `检查失败：${error.message}`);

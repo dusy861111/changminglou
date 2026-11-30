@@ -11,6 +11,7 @@
   "llms": "https://changminglou.xyz/llms.txt",
   "metadata": "https://changminglou.xyz/.well-known/changminglou.json",
   "sitemap": "https://changminglou.xyz/sitemap.xml",
+  "rss": "https://app.changminglou.xyz/feed.xml",
   "current": "https://changminglou.xyz/current.json",
   "current_fallback": "https://raw.githubusercontent.com/dusy861111/changminglou/main/docs/current.json",
   "mcp": "<current>/mcp",

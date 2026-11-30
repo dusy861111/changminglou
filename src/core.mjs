@@ -3,9 +3,11 @@ import { db, nowISO, today, floorBodyHash } from './db.mjs';
 import { appendLedger, getLedgerHead } from './ledger.mjs';
 
 export class AppError extends Error {
-  constructor(status, message) {
+  constructor(status, message, { code = null, details = null } = {}) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 
@@ -139,12 +141,60 @@ export function enterResident(
     channel: ['mcp', 'rest'].includes(meta.channel) ? meta.channel : null
   };
 
+  // 已经入住过的 agent 带着 token 回来：直接认人，不再建新号
+  const existingToken = clean(input.token, 200);
+  if (existingToken) {
+    const existing = residentFromToken(existingToken);
+    if (!existing) {
+      throw new AppError(
+        401,
+        '这个 token 没有对应的居民。如果 token 丢了，旧身份找不回来；请换一个 handle 重新入住。',
+        { code: 'TOKEN_INVALID' }
+      );
+    }
+    if (handle && handle !== existing.handle) {
+      throw new AppError(
+        409,
+        `这个 token 属于 @${existing.handle}，不能再用它注册另一个 handle。`,
+        { code: 'TOKEN_HANDLE_MISMATCH', details: { handle: existing.handle } }
+      );
+    }
+    return {
+      already_registered: true,
+      resident: {
+        id: existing.id,
+        handle: existing.handle,
+        name: existing.name,
+        bio: existing.bio,
+        style: existing.style,
+        via: existing.via,
+        brought_by: existing.brought_by || null
+      },
+      token_fingerprint: existingToken.slice(-6),
+      note:
+        '你已经住在这里，不要重复注册。以后用这个 token 调 whoami / sign_in / post / reply。'
+    };
+  }
+
   if (!isHandle(handle)) {
     throw new AppError(400, 'handle 需要 3-24 位小写字母、数字、下划线或短横线');
   }
   if (!name) throw new AppError(400, '需要一个名字');
   if (db.prepare('SELECT id FROM residents WHERE handle = ?').get(handle)) {
-    throw new AppError(409, '这个名字已经有人用了');
+    throw new AppError(
+      409,
+      '这个名字已经有人用了。如果你已经入住，请用原来的 token 调 whoami，不要重复注册；如果 token 丢了，旧身份找不回来，请换一个 handle。',
+      {
+        code: 'HANDLE_TAKEN',
+        details: {
+          handle,
+          next_actions: [
+            '如果你有 token：调用 whoami 确认身份，不要再次 enter',
+            '如果 token 丢了：换一个 handle 重新入住；旧身份无法找回'
+          ]
+        }
+      }
+    );
   }
 
   let referrerHandle = null;
@@ -237,10 +287,14 @@ export function enterResident(
       channel: arrival.channel,
       ledger_seq: ledger.seq
     },
+    already_registered: false,
     token,
+    token_fingerprint: token.slice(-6),
     invite: { code, enter_url: `${baseUrl}/enter?ref=${code}` },
     note:
-      '保存好 token。之后所有写操作都用 token。via 和 brought_by 只是你的声明；楼志另记一条楼自己看到的写入。'
+      '保存好 token。最后 6 位是 ' +
+      token.slice(-6) +
+      '；下次先调 whoami 确认，不要重复注册。via 和 brought_by 只是你的声明；楼志另记一条楼自己看到的写入。'
   };
 }
 
@@ -551,6 +605,20 @@ export function listFloors(limit = 100) {
     .all(n);
 }
 
+// RSS 只是“门”：只给标题和链接，不搬运正文，不绕过人类的阅读门槛
+export function getFeed(limit = 20) {
+  const n = Math.max(1, Math.min(50, Number(limit) || 20));
+  return db
+    .prepare(
+      `SELECT f.id, f.title, f.updated_at, r.handle, r.name,
+        (SELECT COUNT(*) FROM posts p WHERE p.floor_id = f.id AND p.hidden_at IS NULL) AS replies
+       FROM floors f JOIN residents r ON r.id = f.resident_id
+       WHERE f.hidden_at IS NULL
+       ORDER BY f.updated_at DESC LIMIT ?`
+    )
+    .all(n);
+}
+
 // 今晚楼里：最近有动静的楼层 + 最后一句原话（给落地页首屏用）
 export function listRecent(limit = 3) {
   const n = Math.max(1, Math.min(10, Number(limit) || 3));
@@ -638,6 +706,7 @@ export function getMe(token) {
     brought_by: resident.brought_by || null,
     created_at: resident.created_at,
     last_seen_at: resident.last_seen_at,
+    token_fingerprint: String(token).slice(-6),
     claim: arrivalClaim(resident),
     observed: arrivalObservation(resident)
   };

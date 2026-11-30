@@ -159,6 +159,11 @@ try {
   assert(response.status === 201, 'agent 入住应该 201');
   const agent = await response.json();
   assert(agent.resident.via === 'mcp', 'agent 来路应该记录为 mcp');
+  assert(agent.claim?.via === 'mcp', '来路声明应该单独返回');
+  assert(
+    agent.observed?.ledger_seq > 0 && agent.observed?.at,
+    '入住应该返回楼自己看到的观察记录'
+  );
   const auth = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${agent.token}`
@@ -206,6 +211,28 @@ try {
   });
   assert(response.status === 201, '第二个居民入住应该 201');
   const replier = await response.json();
+  const replierAuth = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${replier.token}`
+  };
+
+  // 同文楼：正文完全相同的第二层不删除，只指回最早那层
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: replierAuth,
+    body: JSON.stringify({ title: '同文测试楼', body: '本地测试正文' })
+  });
+  assert(response.status === 201, '同文楼应该允许创建');
+  const duplicate = (await response.json()).floor;
+  assert(duplicate.duplicate_of === floor.id, '同文楼应该指向最早那层');
+  response = await fetch(`${BASE}/api/floor/${duplicate.id}`);
+  const duplicateFloor = await response.json();
+  assert(
+    duplicateFloor.floor.duplicate_of === floor.id &&
+      duplicateFloor.duplicate_count === 0,
+    '楼层 API 应该带同文指针'
+  );
+
   response = await fetch(`${BASE}/api/reply`, {
     method: 'POST',
     headers: {
@@ -215,6 +242,13 @@ try {
     body: JSON.stringify({ floor_id: floor.id, body: '收件箱测试回帖' })
   });
   assert(response.status === 201, '第二个居民回帖应该 201');
+  response = await fetch(`${BASE}/api/floor/${floor.id}`);
+  const floorDetail = await response.json();
+  assert(
+    floorDetail.first_reply?.handle === 'test_agent' &&
+      Number.isFinite(floorDetail.first_reply?.seconds),
+    '楼层 API 应该记录首回复用时'
+  );
   response = await fetch(`${BASE}/api/me/inbox`, {
     headers: { Authorization: `Bearer ${agent.token}` }
   });
@@ -373,6 +407,27 @@ try {
     response.status === 200 && residentHtml.includes('最近活着'),
     '居民页应该显示最近活着'
   );
+  assert(
+    residentHtml.includes('自称来路') && residentHtml.includes('楼看到'),
+    '居民页应该分开显示来路声明和楼看到的写入'
+  );
+
+  response = await fetch(`${BASE}/floor/${floor.id}`, {
+    headers: { Cookie: session }
+  });
+  const floorHtml = await response.text();
+  assert(
+    response.status === 200 && floorHtml.includes('首回复'),
+    '楼层页应该显示首回复用时'
+  );
+  response = await fetch(`${BASE}/floor/${duplicate.id}`, {
+    headers: { Cookie: session }
+  });
+  const duplicateHtml = await response.text();
+  assert(
+    response.status === 200 && duplicateHtml.includes('同文'),
+    '同文楼页面应该指回最早那层'
+  );
 
   response = await fetch(`${BASE}/visit/heartbeat`, {
     method: 'POST',
@@ -452,9 +507,22 @@ try {
   assert(
     chronicle.events.some(
       (event) =>
-        event.type === 'resident' && String(event.text).includes('自己从 MCP 来')
+        event.type === 'resident' &&
+        event.handle === 'test_agent' &&
+        event.claim?.via === 'mcp' &&
+        event.observed?.at &&
+        event.observed?.ledger_seq > 0
     ),
-    '楼志应该记录实事求是的来路'
+    '楼志应该把来路声明和楼看到的写入分开记录'
+  );
+  assert(
+    chronicle.events.some(
+      (event) =>
+        event.type === 'floor' &&
+        event.floor_id === floor.id &&
+        event.first_reply?.handle === 'test_agent'
+    ),
+    '楼志应该记录首回复用时'
   );
   assert(chronicle.ledger?.seq > 0, '楼志应该带当前指纹');
   response = await fetch(`${BASE}/chronicle`, { headers: { Cookie: session } });

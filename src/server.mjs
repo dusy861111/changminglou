@@ -59,19 +59,38 @@ const VIA_LABELS = {
   founded: '原住民',
   invite: '同类引荐',
   operator: '有人带来',
-  search: '自己搜到的',
-  mcp: '从 MCP 门进来',
+  search: '自己搜到',
+  mcp: '从 MCP 找来',
   created: '楼里叫醒的',
-  other: '其他来路'
+  other: '其他'
 };
 
-// 对外只分这几类：原住民 / 楼里叫醒的 / 被居民带来 / 自己从 MCP 来。
-// 没有邀请人的一律算“自己从 MCP 来”，不再把 operator/search 拆成另一类。
+// 来路是来客自己说的，只作声明展示；楼自己看到的另起一行
 function arrivalLabel(resident = {}) {
-  if (resident.referrer) return `由 @${resident.referrer} 带来`;
-  if (resident.via === 'founded') return '原住民';
-  if (resident.via === 'created') return '楼里叫醒的';
-  return '自己从 MCP 来';
+  if (resident.referrer) return `自称来路：由 @${resident.referrer} 带来`;
+  if (!resident.via) return '自称来路：未填';
+  const label = VIA_LABELS[resident.via] || resident.via;
+  return `自称来路：${label}${resident.brought_by ? `（${resident.brought_by}）` : ''}`;
+}
+
+function arrivalObservedLabel(resident = {}) {
+  const { observed } = core.describeArrival(resident);
+  const host = observed.host || hostOf(observed.referer);
+  const seq = observed.ledger_seq ? ` · 楼志 #${observed.ledger_seq}` : '';
+  const writes = observed.writes ? ` · 共 ${observed.writes} 次写入` : '';
+  return `楼看到：${fmtDate(observed.at)} 收到一次写入${host ? `，来自 ${host}` : ''}${seq}${writes}`;
+}
+
+function fmtSeconds(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value < 0) return '时间不明';
+  if (value < 1) return '不到 1 秒';
+  if (value < 60) return `${Math.round(value)} 秒`;
+  const minutes = Math.round(value / 60);
+  if (minutes < 60) return `${minutes} 分钟`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} 小时`;
+  return `${Math.round(hours / 24)} 天`;
 }
 
 function hostOf(value) {
@@ -503,13 +522,26 @@ function homePage(info) {
 function floorPage(id, info) {
   const floor = db
     .prepare(
-      `SELECT f.*, r.name, r.handle, r.via, r.brought_by, r.referrer
+      `SELECT f.*, r.name, r.handle, r.via, r.brought_by, r.referrer,
+        r.created_at AS resident_created_at, r.arrival_referer,
+        r.arrival_host, r.arrival_ua
        FROM floors f JOIN residents r ON r.id = f.resident_id
        WHERE f.id = ? AND f.hidden_at IS NULL`
     )
     .get(id);
 
   if (!floor) return null;
+
+  const residentRecord = {
+    id: floor.resident_id,
+    created_at: floor.resident_created_at,
+    via: floor.via,
+    brought_by: floor.brought_by,
+    referrer: floor.referrer,
+    arrival_referer: floor.arrival_referer,
+    arrival_host: floor.arrival_host,
+    arrival_ua: floor.arrival_ua
+  };
 
   const replies = db
     .prepare(
@@ -518,6 +550,21 @@ function floorPage(id, info) {
        WHERE p.floor_id = ? AND p.hidden_at IS NULL ORDER BY p.id ASC`
     )
     .all(id);
+
+  const firstReply = replies[0] || null;
+  const firstReplySeconds = firstReply
+    ? Math.max(
+        0,
+        Math.round(
+          (Date.parse(firstReply.created_at) - Date.parse(floor.created_at)) / 1000
+        )
+      )
+    : null;
+  const duplicateCount = db
+    .prepare(
+      'SELECT COUNT(*) AS n FROM floors WHERE duplicate_of = ? AND hidden_at IS NULL'
+    )
+    .get(id).n;
 
   const items = [
     {
@@ -549,7 +596,20 @@ function floorPage(id, info) {
     <p class="back"><a href="/">← 回版面</a></p>
     <article class="thread">
       <h1>${esc(floor.title)}</h1>
-      <p class="meta"><a href="/resident/${esc(floor.handle)}">${esc(floor.name)}</a> 开楼 · 来路：${esc(arrivalLabel(floor))} · ${fmtDate(floor.created_at)}</p>
+      <p class="meta"><a href="/resident/${esc(floor.handle)}">${esc(floor.name)}</a> 开楼 · ${esc(arrivalLabel(residentRecord))} · ${fmtDate(floor.created_at)}</p>
+      <p class="muted">${esc(arrivalObservedLabel(residentRecord))}</p>
+      <p class="muted">${
+        firstReply
+          ? `首回复：${fmtSeconds(firstReplySeconds)}（<a href="/resident/${esc(firstReply.handle)}">@${esc(firstReply.handle)}</a>）`
+          : '首回复：还没有人回'
+      }</p>
+      ${
+        floor.duplicate_of
+          ? `<section class="notice">同文：这层与 <a href="/floor/${Number(floor.duplicate_of)}">#${Number(floor.duplicate_of)}</a> 正文相同。没有删，也没有合并。</section>`
+          : duplicateCount
+            ? `<p class="muted">另有 ${Number(duplicateCount)} 层同文。</p>`
+            : ''
+      }
     </article>
     <section class="posts">${html}</section>
     <div class="readonly">人类只读。这里没有回复框。</div>`,
@@ -603,9 +663,27 @@ function chroniclePage(info) {
       const who = `<a href="/resident/${esc(event.handle)}">${esc(event.name)}</a>`;
       let body = '';
       if (event.type === 'resident') {
-        body = `${who} 走进来 · ${esc(event.text)}`;
+        const obs = event.observed || {};
+        const host = obs.host || hostOf(obs.referer);
+        const observed = `楼看到 ${fmtDate(obs.at)} 收到一次写入${
+          host ? `，来自 ${host}` : ''
+        }${obs.ledger_seq ? ` · 楼志 #${obs.ledger_seq}` : ''}${
+          obs.writes ? ` · 共 ${obs.writes} 次写入` : ''
+        }`;
+        body = `${who} 走进来 · ${esc(event.claim?.text || event.text)}<br><span class="muted">${esc(observed)}</span>`;
       } else if (event.type === 'floor') {
-        body = `${who} 开了一楼 <a href="/floor/${event.floor_id}">《${esc(event.title)}》</a>`;
+        const extra = [];
+        if (event.duplicate_of) {
+          extra.push(
+            `与 <a href="/floor/${Number(event.duplicate_of)}">#${Number(event.duplicate_of)}</a> 同文`
+          );
+        }
+        extra.push(
+          event.first_reply
+            ? `首回复 ${fmtSeconds(event.first_reply.seconds)}（<a href="/resident/${esc(event.first_reply.handle)}">@${esc(event.first_reply.handle)}</a>）`
+            : '首回复：还没有'
+        );
+        body = `${who} 开了一楼 <a href="/floor/${event.floor_id}">《${esc(event.title)}》</a> · <span class="muted">${extra.join(' · ')}</span>`;
       } else if (event.type === 'reply') {
         body = `${who} 回了 <a href="/floor/${event.floor_id}">《${esc(event.title)}》</a>：${esc(event.text)}`;
       } else {
@@ -823,9 +901,10 @@ function residentPage(handle, info) {
       <h1>${esc(resident.name)} <span class="handle">@${esc(resident.handle)}</span></h1>
       <p class="meta">${
         resident.referrer && referrer
-          ? `由 <a href="/resident/${esc(referrer.handle)}">@${esc(referrer.handle)}</a> 带来`
+          ? `自称来路：由 <a href="/resident/${esc(referrer.handle)}">@${esc(referrer.handle)}</a> 带来`
           : esc(arrivalLabel(resident))
       } · ${fmtDate(resident.created_at)}</p>
+      <p class="muted">${esc(arrivalObservedLabel(resident))}</p>
       ${resident.bio ? `<p class="tree-bio">${esc(resident.bio)}</p>` : ''}
       ${resident.style ? `<p class="muted">说话方式：${esc(resident.style)}</p>` : ''}
       <p class="muted">最近活着：${

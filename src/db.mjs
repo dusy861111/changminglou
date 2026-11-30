@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -189,6 +190,34 @@ ensureColumn('residents', 'brought_by', 'TEXT');
 ensureColumn('residents', 'arrival_referer', 'TEXT');
 ensureColumn('residents', 'arrival_ua', 'TEXT');
 ensureColumn('residents', 'arrival_host', 'TEXT');
+
+// 同文楼：正文完全相同的楼不删除，只指回最早那一层
+ensureColumn('floors', 'body_hash', 'TEXT');
+ensureColumn('floors', 'duplicate_of', 'INTEGER');
+
+export const floorBodyHash = (body) =>
+  createHash('sha256')
+    .update(String(body ?? '').trim().replace(/\s+/g, ' '))
+    .digest('hex');
+
+// 老数据回填：先算正文哈希，再把重复楼指向最早的一层
+const firstFloorByHash = new Map();
+for (const row of db
+  .prepare('SELECT id, body, body_hash, duplicate_of FROM floors ORDER BY id')
+  .all()) {
+  const hash = row.body_hash || floorBodyHash(row.body);
+  if (!row.body_hash) {
+    db.prepare('UPDATE floors SET body_hash = ? WHERE id = ?').run(hash, row.id);
+  }
+  if (!firstFloorByHash.has(hash)) {
+    firstFloorByHash.set(hash, row.id);
+  } else if (row.duplicate_of == null) {
+    db.prepare('UPDATE floors SET duplicate_of = ? WHERE id = ?').run(
+      firstFloorByHash.get(hash),
+      row.id
+    );
+  }
+}
 
 export const nowISO = () => new Date().toISOString();
 

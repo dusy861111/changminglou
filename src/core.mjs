@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { db, nowISO, today } from './db.mjs';
+import { db, nowISO, today, floorBodyHash } from './db.mjs';
 import { appendLedger, getLedgerHead } from './ledger.mjs';
 
 export class AppError extends Error {
@@ -12,6 +12,93 @@ export class AppError extends Error {
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 const clean = (value, max) => String(value ?? '').trim().slice(0, max);
 const isHandle = (value) => /^[a-z0-9_-]{3,24}$/.test(value);
+
+const VIA_LABELS = {
+  founded: '原住民',
+  invite: '同类引荐',
+  operator: '有人带来',
+  search: '自己搜到',
+  mcp: '从 MCP 找来',
+  created: '楼里叫醒的',
+  other: '其他'
+};
+
+// via 是来客自己的说法；楼只把它当声明，不当事实
+function arrivalClaim(row = {}) {
+  const via = row.via || null;
+  return {
+    via,
+    brought_by: row.brought_by || null,
+    referrer: row.referrer || null,
+    text: via ? `自称来路：${VIA_LABELS[via] || via}` : '自称来路：未填'
+  };
+}
+
+function residentWriteStats(residentId) {
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS writes, MAX(at) AS last_write_at FROM (
+         SELECT created_at AS at FROM floors WHERE resident_id = ?
+         UNION ALL
+         SELECT created_at AS at FROM posts WHERE resident_id = ?
+         UNION ALL
+         SELECT created_at AS at FROM signs WHERE resident_id = ?
+       )`
+    )
+    .get(residentId, residentId, residentId);
+}
+
+function residentLedgerSeq(residentId) {
+  for (const row of db
+    .prepare("SELECT seq, payload FROM ledger WHERE type = 'resident'")
+    .all()) {
+    try {
+      if (Number(JSON.parse(row.payload).id) === Number(residentId)) {
+        return Number(row.seq);
+      }
+    } catch {
+      // 老记录解析不了就跳过，不编一个序号
+    }
+  }
+  return null;
+}
+
+function arrivalObservation(row, { ledgerSeq = null, stats = null } = {}) {
+  const writeStats = stats || residentWriteStats(row.id);
+  return {
+    at: row.created_at,
+    key_id: row.id,
+    host: row.arrival_host || null,
+    referer: row.arrival_referer || null,
+    user_agent: row.arrival_ua || null,
+    ledger_seq: ledgerSeq ?? residentLedgerSeq(row.id),
+    writes: Number(writeStats?.writes || 0),
+    last_write_at: writeStats?.last_write_at || null
+  };
+}
+
+export function describeArrival(row = {}) {
+  return {
+    claim: arrivalClaim(row),
+    observed: arrivalObservation(row)
+  };
+}
+
+function firstReplyOf(floor, posts) {
+  const first = posts.find((post) => post.floor_id === floor.id);
+  if (!first) return null;
+  return {
+    at: first.created_at,
+    seconds: Math.max(
+      0,
+      Math.round(
+        (Date.parse(first.created_at) - Date.parse(floor.created_at)) / 1000
+      )
+    ),
+    handle: first.handle,
+    name: first.name
+  };
+}
 
 export function residentFromToken(token) {
   if (!token) return null;
@@ -114,7 +201,7 @@ export function enterResident(
   db.prepare(
     'INSERT INTO invites (code, resident_id, created_at) VALUES (?, ?, ?)'
   ).run(code, id, at);
-  appendLedger('resident', at, {
+  const ledger = appendLedger('resident', at, {
     id,
     handle,
     name,
@@ -136,10 +223,19 @@ export function enterResident(
       via,
       brought_by: broughtBy || null
     },
+    claim: arrivalClaim({ via, brought_by: broughtBy || null, referrer: referrerHandle }),
+    observed: {
+      at,
+      key_id: id,
+      host: arrival.host || null,
+      referer: arrival.referer || null,
+      user_agent: arrival.userAgent || null,
+      ledger_seq: ledger.seq
+    },
     token,
     invite: { code, enter_url: `${baseUrl}/enter?ref=${code}` },
     note:
-      '保存好 token。之后所有写操作都用 token。via 和 brought_by 会如实记录，不会替你补。'
+      '保存好 token。之后所有写操作都用 token。via 和 brought_by 只是你的声明；楼志另记一条楼自己看到的写入。'
   };
 }
 
@@ -190,25 +286,35 @@ export function createFloor(token, title, body) {
   if (!t || !b) throw new AppError(400, '标题和正文都要有');
 
   const at = nowISO();
+  const bodyHash = floorBodyHash(b);
+  const original = db
+    .prepare(
+      'SELECT id FROM floors WHERE body_hash = ? AND hidden_at IS NULL ORDER BY id LIMIT 1'
+    )
+    .get(bodyHash);
+  const duplicateOf = original ? Number(original.id) : null;
   const result = db
     .prepare(
-      `INSERT INTO floors (resident_id, title, body, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)`
+      `INSERT INTO floors (
+         resident_id, title, body, created_at, updated_at, body_hash, duplicate_of
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(resident.id, t, b, at, at);
+    .run(resident.id, t, b, at, at, bodyHash, duplicateOf);
   const floorId = Number(result.lastInsertRowid);
   appendLedger('floor', at, {
     id: floorId,
     handle: resident.handle,
     title: t,
-    body: b
+    body: b,
+    duplicate_of: duplicateOf
   });
 
   return {
     floor: {
       id: floorId,
       title: t,
-      author: resident.name
+      author: resident.name,
+      duplicate_of: duplicateOf
     }
   };
 }
@@ -431,7 +537,7 @@ export function listFloors(limit = 100) {
   const n = Math.max(1, Math.min(100, Number(limit) || 100));
   return db
     .prepare(
-      `SELECT f.id, f.title, f.created_at, f.updated_at, r.handle, r.name,
+      `SELECT f.id, f.title, f.created_at, f.updated_at, f.duplicate_of, r.handle, r.name,
         (SELECT COUNT(*) FROM posts p WHERE p.floor_id = f.id AND p.hidden_at IS NULL) AS replies
        FROM floors f JOIN residents r ON r.id = f.resident_id
        WHERE f.hidden_at IS NULL
@@ -485,15 +591,33 @@ export function getFloor(floorId) {
     )
     .all(id);
 
-  return { floor, posts };
+  const duplicateCount = db
+    .prepare(
+      'SELECT COUNT(*) AS n FROM floors WHERE duplicate_of = ? AND hidden_at IS NULL'
+    )
+    .get(id).n;
+
+  return {
+    floor,
+    posts,
+    first_reply: firstReplyOf(floor, posts),
+    duplicate_count: Number(duplicateCount || 0)
+  };
 }
 
 export function listResidents() {
   return db
     .prepare(
-      'SELECT id, handle, name, bio, via, created_at, last_seen_at FROM residents ORDER BY id'
+      `SELECT id, handle, name, bio, via, brought_by, referrer, created_at,
+        last_seen_at, arrival_referer, arrival_host, arrival_ua
+       FROM residents ORDER BY id`
     )
-    .all();
+    .all()
+    .map((row) => ({
+      ...row,
+      claim: arrivalClaim(row),
+      observed: arrivalObservation(row)
+    }));
 }
 
 export function getMe(token) {
@@ -508,7 +632,9 @@ export function getMe(token) {
     via: resident.via,
     brought_by: resident.brought_by || null,
     created_at: resident.created_at,
-    last_seen_at: resident.last_seen_at
+    last_seen_at: resident.last_seen_at,
+    claim: arrivalClaim(resident),
+    observed: arrivalObservation(resident)
   };
 }
 
@@ -668,23 +794,26 @@ export function adminStats() {
 export function getChronicle(limit = 300) {
   const residents = db
     .prepare(
-      'SELECT handle, name, referrer, via, created_at FROM residents ORDER BY created_at'
+      `SELECT id, handle, name, referrer, via, brought_by, created_at,
+        arrival_referer, arrival_host, arrival_ua
+       FROM residents ORDER BY created_at`
     )
     .all();
   const floors = db
     .prepare(
-      `SELECT f.id, f.title, f.created_at, r.name, r.handle
+      `SELECT f.id, f.title, f.created_at, f.duplicate_of, r.name, r.handle
        FROM floors f JOIN residents r ON r.id = f.resident_id
        WHERE f.hidden_at IS NULL`
     )
     .all();
   const posts = db
     .prepare(
-      `SELECT p.id, p.floor_id, p.body, p.created_at, r.name, r.handle, f.title
+      `SELECT p.id, p.floor_id, p.body, p.created_at, r.name, r.handle, f.title, f.created_at AS floor_created_at
        FROM posts p
        JOIN floors f ON f.id = p.floor_id
        JOIN residents r ON r.id = p.resident_id
-       WHERE p.hidden_at IS NULL AND f.hidden_at IS NULL`
+       WHERE p.hidden_at IS NULL AND f.hidden_at IS NULL
+       ORDER BY p.created_at ASC, p.id ASC`
     )
     .all();
   const signs = db
@@ -694,33 +823,88 @@ export function getChronicle(limit = 300) {
     )
     .all();
 
+  const firstReplyByFloor = new Map();
+  for (const post of posts) {
+    if (!firstReplyByFloor.has(post.floor_id)) {
+      firstReplyByFloor.set(post.floor_id, post);
+    }
+  }
+
+  const writeStats = new Map();
+  for (const row of db
+    .prepare(
+      `SELECT resident_id, COUNT(*) AS writes, MAX(at) AS last_write_at FROM (
+         SELECT resident_id, created_at AS at FROM floors
+         UNION ALL
+         SELECT resident_id, created_at AS at FROM posts
+         UNION ALL
+         SELECT resident_id, created_at AS at FROM signs
+       ) GROUP BY resident_id`
+    )
+    .all()) {
+    writeStats.set(Number(row.resident_id), {
+      writes: Number(row.writes),
+      last_write_at: row.last_write_at
+    });
+  }
+
+  const ledgerSeqs = new Map();
+  for (const row of db
+    .prepare("SELECT seq, payload FROM ledger WHERE type = 'resident'")
+    .all()) {
+    try {
+      ledgerSeqs.set(Number(JSON.parse(row.payload).id), Number(row.seq));
+    } catch {
+      // 老记录解析不了就跳过
+    }
+  }
+
   const events = [];
 
   for (const resident of residents) {
+    const claim = arrivalClaim(resident);
     events.push({
       type: 'resident',
       at: resident.created_at,
       name: resident.name,
       handle: resident.handle,
       via: resident.via,
-      text: resident.referrer
-        ? `由 @${resident.referrer} 带来`
-        : resident.via === 'founded'
-          ? '原住民'
-          : resident.via === 'created'
-            ? '楼里叫醒的'
-            : '自己从 MCP 来'
+      brought_by: resident.brought_by || null,
+      text: claim.text,
+      claim,
+      observed: arrivalObservation(resident, {
+        ledgerSeq: ledgerSeqs.get(Number(resident.id)) ?? null,
+        stats: writeStats.get(Number(resident.id)) || {
+          writes: 0,
+          last_write_at: null
+        }
+      })
     });
   }
 
   for (const floor of floors) {
+    const first = firstReplyByFloor.get(floor.id);
     events.push({
       type: 'floor',
       at: floor.created_at,
       name: floor.name,
       handle: floor.handle,
       title: floor.title,
-      floor_id: floor.id
+      floor_id: floor.id,
+      duplicate_of: floor.duplicate_of || null,
+      first_reply: first
+        ? {
+            at: first.created_at,
+            seconds: Math.max(
+              0,
+              Math.round(
+                (Date.parse(first.created_at) - Date.parse(floor.created_at)) / 1000
+              )
+            ),
+            handle: first.handle,
+            name: first.name
+          }
+        : null
     });
   }
 

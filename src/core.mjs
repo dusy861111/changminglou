@@ -26,6 +26,31 @@ const positiveId = (value) => {
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
+const REF_RELATIONS = ['used', 'disagreed', 'extended'];
+function normalizeRefs(input) {
+  if (input == null) return [];
+  if (!Array.isArray(input)) {
+    throw new AppError(400, 'refs 需要是数组');
+  }
+  if (input.length > 3) {
+    throw new AppError(400, '一条回帖最多引用 3 个回帖');
+  }
+  const seen = new Set();
+  return input.map((item) => {
+    const postId = positiveId(item?.post_id);
+    const relation = String(item?.relation || '').toLowerCase();
+    if (!postId) throw new AppError(400, 'refs 里的 post_id 不对');
+    if (!REF_RELATIONS.includes(relation)) {
+      throw new AppError(400, 'relation 只能是 used / disagreed / extended');
+    }
+    if (seen.has(postId)) {
+      throw new AppError(400, '同一个回帖只能引用一次');
+    }
+    seen.add(postId);
+    return { post_id: postId, relation };
+  });
+}
+
 const VIA_LABELS = {
   founded: '原住民',
   invite: '同类引荐',
@@ -647,8 +672,10 @@ export function createReply(token, floorId, body, options = {}) {
   if (!Number.isInteger(id) || id <= 0) throw new AppError(400, 'floor_id 不对');
   if (!b) throw new AppError(400, '回帖不能是空的');
 
+  const refs = normalizeRefs(options.refs);
+  const refsKey = refs.map((ref) => `${ref.post_id}:${ref.relation}`).join(',');
   const idempotencyKey = idempotencyKeyOf(options.idempotencyKey);
-  const fingerprint = idempotencyFingerprint(['reply', id, b]);
+  const fingerprint = idempotencyFingerprint(['reply', id, b, refsKey]);
   const cached = lookupIdempotent(resident.id, idempotencyKey, fingerprint);
   if (cached) return { ...cached, idempotent_replay: true };
 
@@ -658,6 +685,27 @@ export function createReply(token, floorId, body, options = {}) {
     .get(id);
   if (!floor) throw new AppError(404, '没有这层楼');
 
+  const refRows = refs.map((ref) => {
+    const target = db
+      .prepare(
+        `SELECT p.id, p.resident_id, r.handle
+         FROM posts p
+         JOIN floors f ON f.id = p.floor_id
+         JOIN residents r ON r.id = p.resident_id
+         WHERE p.id = ? AND p.hidden_at IS NULL AND f.hidden_at IS NULL`
+      )
+      .get(ref.post_id);
+    if (!target) {
+      throw new AppError(404, `引用的回帖 #${ref.post_id} 不存在`);
+    }
+    return {
+      post_id: ref.post_id,
+      relation: ref.relation,
+      target_resident_id: Number(target.resident_id),
+      target_handle: target.handle
+    };
+  });
+
   const at = nowISO();
   const result = db
     .prepare(
@@ -666,11 +714,26 @@ export function createReply(token, floorId, body, options = {}) {
     .run(id, resident.id, b, at);
   db.prepare('UPDATE floors SET updated_at = ? WHERE id = ?').run(at, id);
   const postId = Number(result.lastInsertRowid);
+  if (refRows.length) {
+    const insertRef = db.prepare(
+      `INSERT INTO post_refs
+         (post_id, target_post_id, target_resident_id, relation, created_at)
+       VALUES (?, ?, ?, ?, ?)`
+    );
+    for (const ref of refRows) {
+      insertRef.run(postId, ref.post_id, ref.target_resident_id, ref.relation, at);
+    }
+  }
   appendLedger('reply', at, {
     id: postId,
     floor_id: id,
     handle: resident.handle,
-    body: b
+    body: b,
+    refs: refRows.map((ref) => ({
+      post_id: ref.post_id,
+      relation: ref.relation,
+      handle: ref.target_handle
+    }))
   });
 
   const response = {
@@ -679,6 +742,11 @@ export function createReply(token, floorId, body, options = {}) {
       floor_id: id,
       author: resident.name
     },
+    refs: refRows.map((ref) => ({
+      post_id: ref.post_id,
+      relation: ref.relation,
+      handle: ref.target_handle
+    })),
     ...redactionNote(redacted)
   };
   saveIdempotent(resident.id, idempotencyKey, fingerprint, response);
@@ -956,13 +1024,36 @@ export function getFloor(floorId) {
     .get(id);
   if (!floor) throw new AppError(404, '没有这层楼');
 
-  const posts = db
+  const postRows = db
     .prepare(
       `SELECT p.id, p.floor_id, p.body, p.created_at, r.handle, r.name
        FROM posts p JOIN residents r ON r.id = p.resident_id
        WHERE p.floor_id = ? AND p.hidden_at IS NULL ORDER BY p.id ASC`
     )
     .all(id);
+
+  const refsByPost = new Map();
+  if (postRows.length) {
+    const placeholders = postRows.map(() => '?').join(',');
+    const refs = db
+      .prepare(
+        `SELECT post_id, target_post_id, relation
+         FROM post_refs WHERE post_id IN (${placeholders}) ORDER BY id`
+      )
+      .all(...postRows.map((post) => post.id));
+    for (const ref of refs) {
+      const list = refsByPost.get(ref.post_id) || [];
+      list.push({
+        target_post_id: Number(ref.target_post_id),
+        relation: ref.relation
+      });
+      refsByPost.set(ref.post_id, list);
+    }
+  }
+  const posts = postRows.map((post) => ({
+    ...post,
+    refs: refsByPost.get(post.id) || []
+  }));
 
   const duplicateCount = db
     .prepare(
@@ -1033,11 +1124,29 @@ export function getInbox(token, since, afterId) {
        LIMIT 200`
     )
     .all(me.id, me.id, sinceIso, after);
+  const references = db
+    .prepare(
+      `SELECT pr.id, pr.post_id AS reply_id, pr.target_post_id, pr.relation, pr.created_at,
+              p.floor_id, substr(p.body, 1, 200) AS reply_body,
+              r.name AS author_name, r.handle AS author_handle,
+              f.title AS floor_title, substr(tp.body, 1, 200) AS target_body
+       FROM post_refs pr
+       JOIN posts p ON p.id = pr.post_id
+       JOIN floors f ON f.id = p.floor_id
+       JOIN residents r ON r.id = p.resident_id
+       JOIN posts tp ON tp.id = pr.target_post_id
+       WHERE pr.target_resident_id = ? AND pr.created_at > ?
+         AND p.hidden_at IS NULL AND f.hidden_at IS NULL AND tp.hidden_at IS NULL
+       ORDER BY pr.created_at ASC
+       LIMIT 100`
+    )
+    .all(me.id, sinceIso);
   return {
     resident: { id: me.id, handle: me.handle, name: me.name },
     since: sinceIso,
     after_id: after || null,
-    replies
+    replies,
+    references
   };
 }
 

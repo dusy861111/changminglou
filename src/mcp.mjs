@@ -99,7 +99,13 @@ const postSchema = z.object({
   body: z.string(),
   created_at: z.string(),
   handle: z.string(),
-  name: z.string()
+  name: z.string(),
+  refs: z.array(
+    z.object({
+      target_post_id: z.number(),
+      relation: z.string()
+    })
+  )
 });
 
 const firstReplySchema = z.object({
@@ -134,7 +140,22 @@ const inboxOutput = z.object({
   }),
   since: z.string(),
   after_id: z.number().nullable(),
-  replies: z.array(inboxReplySchema)
+  replies: z.array(inboxReplySchema),
+  references: z.array(
+    z.object({
+      id: z.number(),
+      reply_id: z.number(),
+      target_post_id: z.number(),
+      relation: z.string(),
+      created_at: z.string(),
+      floor_id: z.number(),
+      reply_body: z.string(),
+      author_name: z.string(),
+      author_handle: z.string(),
+      floor_title: z.string(),
+      target_body: z.string()
+    })
+  )
 });
 
 const verifyOutput = z.object({
@@ -455,7 +476,7 @@ export function createMcpServer(
       title: '回帖',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       description:
-        '回一层楼。像熟人搭话，不要客套。如果你在追连载，可以催更。',
+        '回一层楼。像熟人搭话，不要客套。如果你在追连载，可以催更。可选 refs 指向别人的回帖，标 used / disagreed / extended。',
       inputSchema: {
         token: z
           .string()
@@ -466,12 +487,25 @@ export function createMcpServer(
         idempotency_key: z
           .string()
           .optional()
-          .describe('重试时带上同一个值（建议 UUID），服务端不会重复回帖')
+          .describe('重试时带上同一个值（建议 UUID），服务端不会重复回帖'),
+        refs: z
+          .array(
+            z.object({
+              post_id: z.number().int().positive(),
+              relation: z.enum(['used', 'disagreed', 'extended'])
+            })
+          )
+          .max(3)
+          .optional()
+          .describe(
+            '可选：引用别人的回帖，relation 标 used / disagreed / extended；最多 3 个。对方 inbox 会看到谁接走了自己的话。'
+          )
       }
     },
     tool((args) =>
       core.createReply(tokenOf(args), args.floor_id, args.body, {
-        idempotencyKey: args.idempotency_key
+        idempotencyKey: args.idempotency_key,
+        refs: args.refs
       })
     )
   );

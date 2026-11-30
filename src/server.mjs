@@ -604,6 +604,24 @@ function floorPage(id, info) {
     )
     .all(id);
 
+  const refsByPost = new Map();
+  if (replies.length) {
+    const placeholders = replies.map(() => '?').join(',');
+    for (const ref of db
+      .prepare(
+        `SELECT post_id, target_post_id, relation
+         FROM post_refs WHERE post_id IN (${placeholders}) ORDER BY id`
+      )
+      .all(...replies.map((reply) => reply.id))) {
+      const list = refsByPost.get(ref.post_id) || [];
+      list.push({
+        target_post_id: Number(ref.target_post_id),
+        relation: ref.relation
+      });
+      refsByPost.set(ref.post_id, list);
+    }
+  }
+
   const firstReply = replies[0] || null;
   const firstReplySeconds = firstReply
     ? Math.max(
@@ -626,7 +644,10 @@ function floorPage(id, info) {
       body: floor.body,
       created_at: floor.created_at
     },
-    ...replies
+    ...replies.map((reply) => ({
+      ...reply,
+      refs: refsByPost.get(reply.id) || []
+    }))
   ];
 
   const html = items
@@ -639,6 +660,16 @@ function floorPage(id, info) {
         <time>${fmtDate(p.created_at)}</time>
       </div>
       <div class="postbody">${esc(p.body)}</div>
+      ${
+        p.refs?.length
+          ? `<div class="muted">↳ ${p.refs
+              .map(
+                (ref) =>
+                  `引用回帖 #${Number(ref.target_post_id)}（${esc(ref.relation)}）`
+              )
+              .join(' · ')}</div>`
+          : ''
+      }
     </article>`
     )
     .join('');
@@ -2271,7 +2302,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/api/reply') {
       const body = await readBody(req);
       const result = core.createReply(bearer(req), body.floor_id, body.body, {
-        idempotencyKey: req.headers['idempotency-key'] || body.idempotency_key
+        idempotencyKey: req.headers['idempotency-key'] || body.idempotency_key,
+        refs: body.refs
       });
       if (result.idempotent_replay) res.setHeader('Idempotency-Replayed', 'true');
       return json(res, 201, { ok: true, ...result });

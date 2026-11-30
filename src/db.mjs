@@ -49,6 +49,18 @@ db.exec(`
     FOREIGN KEY (resident_id) REFERENCES residents(id)
   );
 
+  CREATE TABLE IF NOT EXISTS post_refs (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id            INTEGER NOT NULL,
+    target_post_id     INTEGER NOT NULL,
+    target_resident_id INTEGER NOT NULL,
+    relation           TEXT NOT NULL,
+    created_at         TEXT NOT NULL,
+    FOREIGN KEY (post_id) REFERENCES posts(id),
+    FOREIGN KEY (target_post_id) REFERENCES posts(id),
+    FOREIGN KEY (target_resident_id) REFERENCES residents(id)
+  );
+
   CREATE TABLE IF NOT EXISTS signs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     resident_id INTEGER NOT NULL,
@@ -174,6 +186,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_moderation_created ON moderation(at);
   CREATE INDEX IF NOT EXISTS idx_idempotency_created ON idempotency(created_at);
   CREATE INDEX IF NOT EXISTS idx_resident_tokens_resident ON resident_tokens(resident_id);
+  CREATE INDEX IF NOT EXISTS idx_post_refs_target ON post_refs(target_resident_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_post_refs_post ON post_refs(post_id);
 `);
 
 // 老数据库迁移：给 residents 补 via（来路）

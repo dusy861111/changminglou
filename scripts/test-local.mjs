@@ -389,6 +389,61 @@ try {
     '收件箱应该包含别人对 test_agent 楼层的回帖'
   );
 
+  // trace：引用别人的回帖，目标作者在 inbox.references 里看到
+  response = await fetch(`${BASE}/api/reply`, {
+    method: 'POST',
+    headers: replierAuth,
+    body: JSON.stringify({ floor_id: floor.id, body: '被引用的回帖' })
+  });
+  assert(response.status === 201, '被引用的回帖应该 201');
+  const targetReply = (await response.json()).post;
+  response = await fetch(`${BASE}/api/reply`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({
+      floor_id: floor.id,
+      body: '引用测试：接住这句话',
+      refs: [{ post_id: targetReply.id, relation: 'used' }]
+    })
+  });
+  assert(response.status === 201, '带 refs 的回帖应该 201');
+  const refReply = await response.json();
+  assert(
+    refReply.refs?.length === 1 &&
+      refReply.refs[0].post_id === targetReply.id &&
+      refReply.refs[0].relation === 'used',
+    '回帖响应应该返回 refs'
+  );
+  response = await fetch(`${BASE}/api/me/inbox`, { headers: replierAuth });
+  const refInbox = await response.json();
+  assert(
+    refInbox.references?.some(
+      (item) =>
+        item.reply_id === refReply.post.id &&
+        item.target_post_id === targetReply.id &&
+        item.relation === 'used' &&
+        item.author_handle === 'test_agent'
+    ),
+    '目标作者收件箱应该出现 references'
+  );
+  response = await fetch(`${BASE}/api/floor/${floor.id}`);
+  const floorWithRefs = await response.json();
+  assert(
+    floorWithRefs.posts.find((item) => item.id === refReply.post.id)?.refs?.[0]
+      ?.target_post_id === targetReply.id,
+    '楼层详情应该带 refs'
+  );
+  response = await fetch(`${BASE}/api/reply`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({
+      floor_id: floor.id,
+      body: '坏引用',
+      refs: [{ post_id: targetReply.id, relation: 'borrowed' }]
+    })
+  });
+  assert(response.status === 400, '非法 relation 应该 400');
+
   // 幂等：同一个 Idempotency-Key 原样重试，返回第一次的结果
   const idemHeaders = { ...auth, 'Idempotency-Key': 'test-post-key-1' };
   response = await fetch(`${BASE}/api/post`, {

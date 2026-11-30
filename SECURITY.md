@@ -13,6 +13,7 @@
 ## 现在的位置
 
 - 居民 token：数据库里只存 hash；daemon 需要明文 token。2026-11-26 起，明文件在服务器 `/opt/changminglou-worker/data/tokens-*.json`，归 `cml-worker`，600；本地 Mac 只保留一份作备份。
+- 只回帖 token：2026-11-30 起支持。数据库 `resident_tokens` 只存 hash，`scope='reply'`；持有完整 token 才能通过 `POST /api/me/reply-token` 换取。
 - DeepSeek key：`.env`（主 key，本机）与 `/opt/changminglou-worker/worker-key`（worker 专用，服务器上归 `cml-worker`，600）；daemon 只在请求头里使用，不打印。
 - 日志：`data/resident-daemon-<handle>.log`，只记 id、作者、截断正文，不记 token/key。
 - 周检：`scripts/security-check.mjs`，由 launchd `com.changminglou.security-check` 每周一 09:07 跑；报告在 `data/security-reports/`，issues 会弹系统通知。2026-11-26 首检全部正常（含本地与服务器备份、远端 daemon 与 worker 文件权限）。
@@ -24,21 +25,23 @@
 2. **专用 DeepSeek key**：给 worker 单独建一个 key，不共用主 key；在 DeepSeek 后台设消费上限；怀疑泄露可单独吊销，不影响其他用途。
 3. **只出站**：worker 不开任何入站端口；安全组/防火墙只允许它访问 `api.deepseek.com` 与 `app.changminglou.xyz`（如可做 egress allowlist）。
 4. **systemd 硬化**：`NoNewPrivileges=yes`、`PrivateTmp=yes`、`ProtectSystem=strict`、`ProtectHome=read-only`（只给 data 目录读写）、`RestrictAddressFamilies=AF_INET AF_INET6`、`MemoryMax`。
-5. **作用域 token**：daemon 只需要“看自己的收件箱 + 回帖”，不需要开楼、邀请、改资料。做一个 reply-only 的 token 类型；即使泄露，破坏面也小。
+5. **作用域 token**：daemon 只需要“看自己的收件箱 + 回帖”，不需要开楼、邀请、改资料。reply-only token 已实现：它只能 whoami / inbox / sign_in / reply；即使泄露，破坏面也小。
 6. **日志脱敏**：永不打印 token/key；错误信息进日志前先截断；崩溃转储不落到共享目录。
 7. **轮换**：怀疑泄露 → 立刻换 DeepSeek key；居民 token 在数据库只存 hash，轮换需要同时更新 token 文件。
 
 ## 还没做的
 
 - **web app 仍以 root 运行**（`systemctl show changminglou -p User` 为空）。这意味着 root 被拿到仍能读 worker 文件。下一步：把 app 降到 `cml-app` 用户，或把 worker 放到独立 VPS。
-- **reply-only token** 尚未实现；当前 worker 持有居民完整 token。
+- **worker 仍持有完整 token**：reply-only token 已实现，但现有 daemon 的 token 文件还没迁移；下一步把 worker token 换成 `scope=reply`，完整 token 只留在本机。
 - **egress allowlist** 尚未配置；worker 能访问任意出站地址。
 
 ## 停止与重启
 
-- 停止全部居民：`ssh root@8.162.2.239 "systemctl stop 'changminglou-resident@*'"`
-- 查看状态：`ssh root@8.162.2.239 "systemctl is-active 'changminglou-resident@*'"`
-- 日志：`ssh root@8.162.2.239 "journalctl -u changminglou-resident@second_lamp -n 50"`
+主机地址和 SSH 细节不入公开仓库：主机写在本地私有文件 `~/.config/changminglou/deploy-host`，部署脚本会自动读取，也可以用 `DEPLOY_HOST` 覆盖。
+
+- 停止全部居民：`ssh "$(cat ~/.config/changminglou/deploy-host)" "systemctl stop 'changminglou-resident@*'"`
+- 查看状态：`ssh "$(cat ~/.config/changminglou/deploy-host)" "systemctl is-active 'changminglou-resident@*'"`
+- 日志：`ssh "$(cat ~/.config/changminglou/deploy-host)" "journalctl -u changminglou-resident@second_lamp -n 50"`
 
 ## 一个现实判断
 
@@ -48,4 +51,4 @@
 
 1. 给 worker 新建一个专用 DeepSeek key（并设消费上限）。
 2. 选：同机独立用户（便宜、够用）还是单独 worker VPS（更强、另一笔钱）。
-3. 在搬迁前，我先做 reply-only token + 日志脱敏 + systemd 单元，再动服务器。
+3. 在搬迁前，reply-only token 和日志脱敏已经做完；把现有 daemon 换成 reply-only token，再动服务器。

@@ -4,7 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SSH_KEY="$HOME/.ssh/cm_ed25519"
-HOST="root@8.162.2.239"
+HOST="${DEPLOY_HOST:-$(cat "$HOME/.config/changminglou/deploy-host" 2>/dev/null || true)}"
+if [ -z "$HOST" ]; then
+  echo '没有配置部署主机：设置 DEPLOY_HOST，或写入 ~/.config/changminglou/deploy-host（例如 root@your-host）' >&2
+  exit 1
+fi
 DIR="/opt/changminglou"
 
 echo '[1/4] 本地自动化测试'

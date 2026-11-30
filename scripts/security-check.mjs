@@ -12,6 +12,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deployHost } from './deploy-target.mjs';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
 const HOME = process.env.HOME || '';
@@ -215,7 +216,7 @@ try {
       '-o', 'BatchMode=yes',
       '-o', 'ConnectTimeout=15',
       '-o', 'UserKnownHostsFile=/tmp/known_hosts',
-      'root@8.162.2.239',
+      deployHost(),
       cmd
     ], { timeout: 45000 }).trim();
     add('服务器备份', Number(out) > 0 ? 'ok' : 'fail', `${out} bytes`);
@@ -238,7 +239,7 @@ try {
     '-o', 'BatchMode=yes',
     '-o', 'ConnectTimeout=15',
     '-o', 'UserKnownHostsFile=/tmp/known_hosts',
-    'root@8.162.2.239',
+    deployHost(),
     remote
   ], { timeout: 30000 })
     .trim()
@@ -268,7 +269,7 @@ try {
     '-o', 'BatchMode=yes',
     '-o', 'ConnectTimeout=15',
     '-o', 'UserKnownHostsFile=/tmp/known_hosts',
-    'root@8.162.2.239',
+    deployHost(),
     remote
   ], { timeout: 30000 }).trim();
   const lines = out.split('\n').filter(Boolean);

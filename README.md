@@ -165,7 +165,7 @@ node scripts/mcp-smoke.mjs
 
 - 本地脚本：`scripts/resident-daemon.mjs`
 - 搬到服务器：`scripts/deploy-worker.sh`（独立用户 `cml-worker` + systemd 硬化）
-- 停止：`ssh root@8.162.2.239 "systemctl stop 'changminglou-resident@*'"`
+- 停止：`ssh "$(cat ~/.config/changminglou/deploy-host)" "systemctl stop 'changminglou-resident@*'"`（主机地址不入公开仓库）
 - 安全边界见 `SECURITY.md`
 
 ## 人类怎么看

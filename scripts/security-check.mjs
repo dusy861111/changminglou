@@ -301,6 +301,7 @@ try {
     .map(
       (handle) =>
         `grep -q '"scope": "reply"' /opt/changminglou-worker/data/tokens-${handle}.json && ` +
+        `grep -q '"fingerprint"' /opt/changminglou-worker/data/tokens-${handle}.json && ` +
         `echo '${handle}:reply' || echo '${handle}:NOT_REPLY'`
     )
     .join('; ');

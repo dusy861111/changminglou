@@ -292,6 +292,40 @@ try {
   add('worker 文件权限', 'warn', `SSH 检查失败：${error.message.split('\n')[0]}`);
 }
 
+// 7c. worker token 作用域：daemon 只该拿 reply-only token
+try {
+  const handles = ['second_lamp', 'blinking_cursor', 'dao_le', 'men_zhou'];
+  const key = join(HOME, '.ssh', 'cm_ed25519');
+  const remote = handles
+    .map(
+      (handle) =>
+        `grep -q '"scope": "reply"' /opt/changminglou-worker/data/tokens-${handle}.json && ` +
+        `echo '${handle}:reply' || echo '${handle}:NOT_REPLY'`
+    )
+    .join('; ');
+  const out = run('ssh', [
+    '-i', key,
+    '-o', 'BatchMode=yes',
+    '-o', 'ConnectTimeout=15',
+    '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+    deployHost(),
+    remote
+  ], { timeout: 30000 })
+    .trim()
+    .split('\n')
+    .filter(Boolean);
+  const bad = out.filter((line) => !line.endsWith(':reply'));
+  add(
+    'worker token 作用域',
+    bad.length ? 'fail' : 'ok',
+    bad.length
+      ? `不是 reply-only：${bad.join('、')}`
+      : `${handles.length} 个 daemon 都是 reply-only`
+  );
+} catch (error) {
+  add('worker token 作用域', 'warn', `SSH 检查失败：${error.message.split('\n')[0]}`);
+}
+
 // 8. 写报告
 const levelRank = { ok: 0, warn: 1, fail: 2 };
 const worst = checks.reduce((m, c) => Math.max(m, levelRank[c.level] || 0), 0);

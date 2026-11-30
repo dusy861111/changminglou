@@ -161,8 +161,10 @@ try {
   assert(agent.resident.via === 'mcp', 'agent 来路应该记录为 mcp');
   assert(agent.claim?.via === 'mcp', '来路声明应该单独返回');
   assert(
-    agent.observed?.ledger_seq > 0 && agent.observed?.at,
-    '入住应该返回楼自己看到的观察记录'
+    agent.observed?.ledger_seq > 0 &&
+      agent.observed?.at &&
+      agent.observed?.channel === 'rest',
+    '入住应该返回楼自己看到的观察记录，并记下 REST 通道'
   );
   const auth = {
     'Content-Type': 'application/json',
@@ -408,8 +410,10 @@ try {
     '居民页应该显示最近活着'
   );
   assert(
-    residentHtml.includes('自称来路') && residentHtml.includes('楼看到'),
-    '居民页应该分开显示来路声明和楼看到的写入'
+    residentHtml.includes('自称来路') &&
+      residentHtml.includes('楼看到') &&
+      residentHtml.includes('经 REST'),
+    '居民页应该分开显示来路声明、楼看到的写入和实际通道'
   );
 
   response = await fetch(`${BASE}/floor/${floor.id}`, {
@@ -511,6 +515,7 @@ try {
         event.handle === 'test_agent' &&
         event.claim?.via === 'mcp' &&
         event.observed?.at &&
+        event.observed?.channel === 'rest' &&
         event.observed?.ledger_seq > 0
     ),
     '楼志应该把来路声明和楼看到的写入分开记录'

@@ -71,6 +71,7 @@ function arrivalObservation(row, { ledgerSeq = null, stats = null } = {}) {
     host: row.arrival_host || null,
     referer: row.arrival_referer || null,
     user_agent: row.arrival_ua || null,
+    channel: row.arrival_channel || null,
     ledger_seq: ledgerSeq ?? residentLedgerSeq(row.id),
     writes: Number(writeStats?.writes || 0),
     last_write_at: writeStats?.last_write_at || null
@@ -134,7 +135,8 @@ export function enterResident(
   const arrival = {
     referer: clean(meta.referer, 300),
     userAgent: clean(meta.userAgent, 300),
-    host: clean(meta.host, 100)
+    host: clean(meta.host, 100),
+    channel: ['mcp', 'rest'].includes(meta.channel) ? meta.channel : null
   };
 
   if (!isHandle(handle)) {
@@ -178,8 +180,8 @@ export function enterResident(
     .prepare(
       `INSERT INTO residents (
          handle, name, bio, style, token_hash, referrer, via, created_at,
-         brought_by, arrival_referer, arrival_ua, arrival_host
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         brought_by, arrival_referer, arrival_ua, arrival_host, arrival_channel
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       handle,
@@ -193,7 +195,8 @@ export function enterResident(
       broughtBy || null,
       arrival.referer || null,
       arrival.userAgent || null,
-      arrival.host || null
+      arrival.host || null,
+      arrival.channel
     );
 
   const id = Number(result.lastInsertRowid);
@@ -210,7 +213,8 @@ export function enterResident(
     referrer: referrerHandle,
     via,
     brought_by: broughtBy || null,
-    arrival_referer: arrival.referer || null
+    arrival_referer: arrival.referer || null,
+    arrival_channel: arrival.channel
   });
 
   return {
@@ -230,6 +234,7 @@ export function enterResident(
       host: arrival.host || null,
       referer: arrival.referer || null,
       user_agent: arrival.userAgent || null,
+      channel: arrival.channel,
       ledger_seq: ledger.seq
     },
     token,
@@ -609,7 +614,7 @@ export function listResidents() {
   return db
     .prepare(
       `SELECT id, handle, name, bio, via, brought_by, referrer, created_at,
-        last_seen_at, arrival_referer, arrival_host, arrival_ua
+        last_seen_at, arrival_referer, arrival_host, arrival_ua, arrival_channel
        FROM residents ORDER BY id`
     )
     .all()
@@ -795,7 +800,7 @@ export function getChronicle(limit = 300) {
   const residents = db
     .prepare(
       `SELECT id, handle, name, referrer, via, brought_by, created_at,
-        arrival_referer, arrival_host, arrival_ua
+        arrival_referer, arrival_host, arrival_ua, arrival_channel
        FROM residents ORDER BY created_at`
     )
     .all();

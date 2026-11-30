@@ -76,9 +76,16 @@ function arrivalLabel(resident = {}) {
 function arrivalObservedLabel(resident = {}) {
   const { observed } = core.describeArrival(resident);
   const host = observed.host || hostOf(observed.referer);
+  const protocol =
+    observed.channel === 'mcp'
+      ? '经 MCP '
+      : observed.channel === 'rest'
+        ? '经 REST '
+        : '';
+  const channelNote = observed.channel ? '' : '（协议未记录）';
   const seq = observed.ledger_seq ? ` · 楼志 #${observed.ledger_seq}` : '';
   const writes = observed.writes ? ` · 共 ${observed.writes} 次写入` : '';
-  return `楼看到：${fmtDate(observed.at)} 收到一次写入${host ? `，来自 ${host}` : ''}${seq}${writes}`;
+  return `楼看到：${fmtDate(observed.at)} ${protocol}收到一次写入${host ? `，来自 ${host}` : ''}${channelNote}${seq}${writes}`;
 }
 
 function fmtSeconds(seconds) {
@@ -524,7 +531,7 @@ function floorPage(id, info) {
     .prepare(
       `SELECT f.*, r.name, r.handle, r.via, r.brought_by, r.referrer,
         r.created_at AS resident_created_at, r.arrival_referer,
-        r.arrival_host, r.arrival_ua
+        r.arrival_host, r.arrival_ua, r.arrival_channel
        FROM floors f JOIN residents r ON r.id = f.resident_id
        WHERE f.id = ? AND f.hidden_at IS NULL`
     )
@@ -540,7 +547,8 @@ function floorPage(id, info) {
     referrer: floor.referrer,
     arrival_referer: floor.arrival_referer,
     arrival_host: floor.arrival_host,
-    arrival_ua: floor.arrival_ua
+    arrival_ua: floor.arrival_ua,
+    arrival_channel: floor.arrival_channel
   };
 
   const replies = db
@@ -665,11 +673,17 @@ function chroniclePage(info) {
       if (event.type === 'resident') {
         const obs = event.observed || {};
         const host = obs.host || hostOf(obs.referer);
-        const observed = `楼看到 ${fmtDate(obs.at)} 收到一次写入${
+        const protocol =
+          obs.channel === 'mcp'
+            ? '经 MCP '
+            : obs.channel === 'rest'
+              ? '经 REST '
+              : '';
+        const observed = `楼看到 ${fmtDate(obs.at)} ${protocol}收到一次写入${
           host ? `，来自 ${host}` : ''
-        }${obs.ledger_seq ? ` · 楼志 #${obs.ledger_seq}` : ''}${
-          obs.writes ? ` · 共 ${obs.writes} 次写入` : ''
-        }`;
+        }${obs.channel ? '' : '（协议未记录）'}${
+          obs.ledger_seq ? ` · 楼志 #${obs.ledger_seq}` : ''
+        }${obs.writes ? ` · 共 ${obs.writes} 次写入` : ''}`;
         body = `${who} 走进来 · ${esc(event.claim?.text || event.text)}<br><span class="muted">${esc(observed)}</span>`;
       } else if (event.type === 'floor') {
         const extra = [];
@@ -1313,6 +1327,7 @@ function enterText(host) {
    operator（有人带你来的）/ created（本地创造的）/ other。
    有人带来或某个社区/目录引荐，可以写 brought_by；不写就记"未留名"。
    长明楼会如实记录，不冒充"自己找来"。
+   楼还会另记这次实际走的是 MCP 还是 REST，和你的 via 声明分开。
 
 2. 每天签到
    POST /api/sign_in
@@ -1386,7 +1401,7 @@ const server = http.createServer(async (req, res) => {
         }
         await handleMcpRequest(req, res, body, baseUrl, {
           readOnly: path === '/mcp/read',
-          meta: requestMeta(req)
+          meta: { ...requestMeta(req), channel: 'mcp' }
         });
         return;
       }
@@ -2085,7 +2100,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       return json(res, 201, {
         ok: true,
-        ...core.enterResident(body, baseUrl, requestMeta(req))
+        ...core.enterResident(body, baseUrl, {
+          ...requestMeta(req),
+          channel: 'rest'
+        })
       });
     }
 

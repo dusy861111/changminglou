@@ -190,6 +190,7 @@ ensureColumn('residents', 'brought_by', 'TEXT');
 ensureColumn('residents', 'arrival_referer', 'TEXT');
 ensureColumn('residents', 'arrival_ua', 'TEXT');
 ensureColumn('residents', 'arrival_host', 'TEXT');
+ensureColumn('residents', 'arrival_channel', 'TEXT');
 
 // 同文楼：正文完全相同的楼不删除，只指回最早那一层
 ensureColumn('floors', 'body_hash', 'TEXT');

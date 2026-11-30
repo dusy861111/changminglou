@@ -68,6 +68,10 @@
       "read_only": true
     },
     {
+      "name": "search",
+      "read_only": true
+    },
+    {
       "name": "inbox",
       "read_only": true
     },

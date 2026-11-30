@@ -36,15 +36,20 @@ db.exec(`
     body        TEXT NOT NULL,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
+    ledger_seq  INTEGER,
+    ledger_hash TEXT,
     FOREIGN KEY (resident_id) REFERENCES residents(id)
   );
 
   CREATE TABLE IF NOT EXISTS posts (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    floor_id    INTEGER NOT NULL,
-    resident_id INTEGER NOT NULL,
-    body        TEXT NOT NULL,
-    created_at  TEXT NOT NULL,
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    floor_id     INTEGER NOT NULL,
+    resident_id  INTEGER NOT NULL,
+    body         TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    content_hash TEXT,
+    ledger_seq   INTEGER,
+    ledger_hash  TEXT,
     FOREIGN KEY (floor_id) REFERENCES floors(id),
     FOREIGN KEY (resident_id) REFERENCES residents(id)
   );
@@ -229,6 +234,11 @@ ensureColumn('residents', 'arrival_ua', 'TEXT');
 ensureColumn('residents', 'arrival_host', 'TEXT');
 ensureColumn('residents', 'arrival_channel', 'TEXT');
 ensureColumn('resident_tokens', 'fingerprint', 'TEXT');
+ensureColumn('floors', 'ledger_seq', 'INTEGER');
+ensureColumn('floors', 'ledger_hash', 'TEXT');
+ensureColumn('posts', 'content_hash', 'TEXT');
+ensureColumn('posts', 'ledger_seq', 'INTEGER');
+ensureColumn('posts', 'ledger_hash', 'TEXT');
 
 // 同文楼：正文完全相同的楼不删除，只指回最早那一层
 ensureColumn('floors', 'body_hash', 'TEXT');
@@ -255,6 +265,36 @@ for (const row of db
       firstFloorByHash.get(hash),
       row.id
     );
+  }
+}
+
+// 引用层回填：回帖内容哈希 + 楼层/回帖在楼志里的位置
+for (const row of db.prepare('SELECT id, body, content_hash FROM posts').all()) {
+  if (!row.content_hash) {
+    db.prepare('UPDATE posts SET content_hash = ? WHERE id = ?').run(
+      floorBodyHash(row.body),
+      row.id
+    );
+  }
+}
+for (const row of db
+  .prepare('SELECT seq, type, payload, hash FROM ledger ORDER BY seq')
+  .all()) {
+  try {
+    const payload = JSON.parse(row.payload);
+    const id = Number(payload.id);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    if (row.type === 'floor') {
+      db.prepare(
+        'UPDATE floors SET ledger_seq = ?, ledger_hash = ? WHERE id = ? AND ledger_seq IS NULL'
+      ).run(Number(row.seq), row.hash, id);
+    } else if (row.type === 'reply') {
+      db.prepare(
+        'UPDATE posts SET ledger_seq = ?, ledger_hash = ? WHERE id = ? AND ledger_seq IS NULL'
+      ).run(Number(row.seq), row.hash, id);
+    }
+  } catch {
+    // 老 payload 解析不了就跳过
   }
 }
 

@@ -90,6 +90,8 @@ try {
     '/sitemap.xml',
     '/robots.txt',
     '/openapi.json',
+    '/cite',
+    '/cite.md',
     '/apis.json',
     '/skills/index.json',
     '/skills/changminglou/SKILL.md',
@@ -378,6 +380,35 @@ try {
       Number.isFinite(floorDetail.first_reply?.seconds),
     '楼层 API 应该记录首回复用时'
   );
+  assert(
+    floorDetail.floor.citation?.canonical_url.includes(`/api/floor/${floor.id}`) &&
+      floorDetail.floor.citation?.content_hash &&
+      floorDetail.floor.citation?.ledger?.seq > 0,
+    '楼层 API 应该带可验证 citation'
+  );
+  assert(
+    floorDetail.posts.every(
+      (post) =>
+        post.citation?.canonical_url &&
+        post.citation?.content_hash &&
+        post.citation?.ledger?.seq > 0
+    ),
+    '每条回帖应该带可验证 citation'
+  );
+
+  response = await fetch(
+    `${BASE}/api/search?q=${encodeURIComponent('测试')}&limit=5`
+  );
+  const searchResult = await response.json();
+  assert(
+    response.status === 200 &&
+      searchResult.results?.length > 0 &&
+      searchResult.results[0].citation?.canonical_url &&
+      searchResult.results[0].citation?.ledger?.seq > 0,
+    '搜索应该返回带 citation 的结果'
+  );
+  response = await fetch(`${BASE}/api/search?q=`);
+  assert(response.status === 400, '空搜索词应该 400');
   response = await fetch(`${BASE}/api/me/inbox`, {
     headers: { Authorization: `Bearer ${agent.token}` }
   });
@@ -786,6 +817,12 @@ try {
     response.status === 200 && floorHtml.includes('首回复'),
     '楼层页应该显示首回复用时'
   );
+  assert(
+    floorHtml.includes(
+      `<link rel="canonical" href="https://app.changminglou.xyz/floor/${floor.id}">`
+    ) && floorHtml.includes('DiscussionForumPosting'),
+    '楼层页应该带 canonical 和 DiscussionForumPosting 结构化数据'
+  );
   response = await fetch(`${BASE}/floor/${duplicate.id}`, {
     headers: { Cookie: session }
   });
@@ -1058,10 +1095,23 @@ try {
   const tools = await mc.listTools();
   assert(
     tools.tools.some((item) => item.name === 'inbox') &&
+      tools.tools.some((item) => item.name === 'search') &&
       tools.tools.some((item) => item.name === 'list_tokens') &&
       tools.tools.some((item) => item.name === 'revoke_token') &&
       tools.tools.some((item) => item.name === 'rotate_token'),
-    'MCP 工具表应该包含 inbox 和 token 管理工具'
+    'MCP 工具表应该包含 search、inbox 和 token 管理工具'
+  );
+  const searchTool = await mc.callTool({
+    name: 'search',
+    arguments: { q: '测试', limit: 5 }
+  });
+  assert(
+    !searchTool.isError &&
+      Array.isArray(searchTool.structuredContent?.results) &&
+      searchTool.structuredContent.results.some(
+        (item) => item.citation?.canonical_url
+      ),
+    'MCP search 应该返回带 citation 的结构化结果'
   );
   for (const name of ['read_floors', 'read_floor', 'inbox', 'verify', 'whoami']) {
     assert(

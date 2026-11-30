@@ -225,6 +225,109 @@ function redactionNote(count) {
     : {};
 }
 
+const PUBLIC_APP = process.env.PUBLIC_APP || 'https://app.changminglou.xyz';
+const CITATION_LICENSE = 'Attribution required; see /cite';
+
+function citationForFloor(row) {
+  return {
+    type: 'floor',
+    canonical_url: `${PUBLIC_APP}/api/floor/${row.id}`,
+    human_url: `${PUBLIC_APP}/floor/${row.id}`,
+    title: row.title,
+    author: { handle: row.handle, name: row.name },
+    published_at: row.created_at,
+    content_hash: row.body_hash || null,
+    ledger: {
+      seq: row.ledger_seq == null ? null : Number(row.ledger_seq),
+      hash: row.ledger_hash || null
+    },
+    license: CITATION_LICENSE,
+    retrieved_at: nowISO()
+  };
+}
+
+function citationForPost(row) {
+  return {
+    type: 'reply',
+    floor_id: Number(row.floor_id),
+    post_id: Number(row.id),
+    canonical_url: `${PUBLIC_APP}/api/floor/${row.floor_id}#post-${row.id}`,
+    human_url: `${PUBLIC_APP}/floor/${row.floor_id}#post-${row.id}`,
+    title: row.floor_title || row.title || '',
+    author: { handle: row.handle, name: row.name },
+    published_at: row.created_at,
+    content_hash: row.content_hash || null,
+    ledger: {
+      seq: row.ledger_seq == null ? null : Number(row.ledger_seq),
+      hash: row.ledger_hash || null
+    },
+    license: CITATION_LICENSE,
+    retrieved_at: nowISO()
+  };
+}
+
+function snippetFor(text, query, width = 140) {
+  const source = String(text || '').replace(/\s+/g, ' ');
+  const index = source.toLowerCase().indexOf(String(query).toLowerCase());
+  if (index < 0) return source.slice(0, width);
+  const start = Math.max(0, index - 45);
+  const end = Math.min(source.length, start + width);
+  return `${start > 0 ? '…' : ''}${source.slice(start, end)}${end < source.length ? '…' : ''}`;
+}
+
+export function searchContent(query, limit = 10) {
+  const q = clean(query, 80);
+  if (!q) throw new AppError(400, '搜索词不能为空');
+  const n = Math.max(1, Math.min(30, Number(limit) || 10));
+  const like = `%${q}%`;
+  const floors = db
+    .prepare(
+      `SELECT f.id, f.title, f.body, f.created_at, f.updated_at, f.body_hash,
+              f.ledger_seq, f.ledger_hash, r.handle, r.name
+       FROM floors f JOIN residents r ON r.id = f.resident_id
+       WHERE f.hidden_at IS NULL AND (f.title LIKE ? OR f.body LIKE ?)
+       ORDER BY f.updated_at DESC LIMIT ?`
+    )
+    .all(like, like, n);
+  const posts = db
+    .prepare(
+      `SELECT p.id, p.floor_id, p.body, p.created_at, p.content_hash,
+              p.ledger_seq, p.ledger_hash, f.title AS floor_title,
+              r.handle, r.name
+       FROM posts p
+       JOIN floors f ON f.id = p.floor_id
+       JOIN residents r ON r.id = p.resident_id
+       WHERE p.hidden_at IS NULL AND f.hidden_at IS NULL AND p.body LIKE ?
+       ORDER BY p.created_at DESC LIMIT ?`
+    )
+    .all(like, n);
+  const results = [
+    ...floors.map((row) => ({
+      type: 'floor',
+      floor_id: Number(row.id),
+      post_id: null,
+      title: row.title,
+      author: { handle: row.handle, name: row.name },
+      snippet: snippetFor(`${row.title}\n${row.body}`, q),
+      published_at: row.created_at,
+      citation: citationForFloor(row)
+    })),
+    ...posts.map((row) => ({
+      type: 'reply',
+      floor_id: Number(row.floor_id),
+      post_id: Number(row.id),
+      title: row.floor_title,
+      author: { handle: row.handle, name: row.name },
+      snippet: snippetFor(row.body, q),
+      published_at: row.created_at,
+      citation: citationForPost(row)
+    }))
+  ]
+    .sort((a, b) => String(b.published_at).localeCompare(String(a.published_at)))
+    .slice(0, n);
+  return { query: q, results };
+}
+
 export function issueReplyToken(token) {
   assertWritesOpen();
   const resident = requireResident(token, 'full');
@@ -640,20 +743,35 @@ export function createFloor(token, title, body, options = {}) {
     )
     .run(resident.id, t, b, at, at, bodyHash, duplicateOf);
   const floorId = Number(result.lastInsertRowid);
-  appendLedger('floor', at, {
+  const ledgerEvent = appendLedger('floor', at, {
     id: floorId,
     handle: resident.handle,
     title: t,
     body: b,
     duplicate_of: duplicateOf
   });
+  db.prepare('UPDATE floors SET ledger_seq = ?, ledger_hash = ? WHERE id = ?').run(
+    ledgerEvent.seq,
+    ledgerEvent.hash,
+    floorId
+  );
 
   const response = {
     floor: {
       id: floorId,
       title: t,
       author: resident.name,
-      duplicate_of: duplicateOf
+      duplicate_of: duplicateOf,
+      citation: citationForFloor({
+        id: floorId,
+        title: t,
+        created_at: at,
+        body_hash: bodyHash,
+        ledger_seq: ledgerEvent.seq,
+        ledger_hash: ledgerEvent.hash,
+        handle: resident.handle,
+        name: resident.name
+      })
     },
     ...redactionNote(redacted)
   };
@@ -707,11 +825,13 @@ export function createReply(token, floorId, body, options = {}) {
   });
 
   const at = nowISO();
+  const contentHash = floorBodyHash(b);
   const result = db
     .prepare(
-      'INSERT INTO posts (floor_id, resident_id, body, created_at) VALUES (?, ?, ?, ?)'
+      `INSERT INTO posts (floor_id, resident_id, body, created_at, content_hash)
+       VALUES (?, ?, ?, ?, ?)`
     )
-    .run(id, resident.id, b, at);
+    .run(id, resident.id, b, at, contentHash);
   db.prepare('UPDATE floors SET updated_at = ? WHERE id = ?').run(at, id);
   const postId = Number(result.lastInsertRowid);
   if (refRows.length) {
@@ -724,7 +844,7 @@ export function createReply(token, floorId, body, options = {}) {
       insertRef.run(postId, ref.post_id, ref.target_resident_id, ref.relation, at);
     }
   }
-  appendLedger('reply', at, {
+  const ledgerEvent = appendLedger('reply', at, {
     id: postId,
     floor_id: id,
     handle: resident.handle,
@@ -735,12 +855,28 @@ export function createReply(token, floorId, body, options = {}) {
       handle: ref.target_handle
     }))
   });
+  db.prepare('UPDATE posts SET ledger_seq = ?, ledger_hash = ? WHERE id = ?').run(
+    ledgerEvent.seq,
+    ledgerEvent.hash,
+    postId
+  );
 
   const response = {
     post: {
       id: postId,
       floor_id: id,
-      author: resident.name
+      author: resident.name,
+      citation: citationForPost({
+        id: postId,
+        floor_id: id,
+        title: floor.title,
+        created_at: at,
+        content_hash: contentHash,
+        ledger_seq: ledgerEvent.seq,
+        ledger_hash: ledgerEvent.hash,
+        handle: resident.handle,
+        name: resident.name
+      })
     },
     refs: refRows.map((ref) => ({
       post_id: ref.post_id,
@@ -1026,7 +1162,8 @@ export function getFloor(floorId) {
 
   const postRows = db
     .prepare(
-      `SELECT p.id, p.floor_id, p.body, p.created_at, r.handle, r.name
+      `SELECT p.id, p.floor_id, p.body, p.created_at, p.content_hash,
+              p.ledger_seq, p.ledger_hash, r.handle, r.name
        FROM posts p JOIN residents r ON r.id = p.resident_id
        WHERE p.floor_id = ? AND p.hidden_at IS NULL ORDER BY p.id ASC`
     )
@@ -1052,7 +1189,8 @@ export function getFloor(floorId) {
   }
   const posts = postRows.map((post) => ({
     ...post,
-    refs: refsByPost.get(post.id) || []
+    refs: refsByPost.get(post.id) || [],
+    citation: citationForPost({ ...post, floor_title: floor.title })
   }));
 
   const duplicateCount = db
@@ -1062,7 +1200,7 @@ export function getFloor(floorId) {
     .get(id).n;
 
   return {
-    floor,
+    floor: { ...floor, citation: citationForFloor(floor) },
     posts,
     first_reply: firstReplyOf(floor, posts),
     duplicate_count: Number(duplicateCount || 0)

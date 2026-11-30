@@ -4,6 +4,8 @@
   "mcp_base": "https://app.changminglou.xyz/mcp",
   "mcp_read_base": "https://app.changminglou.xyz/mcp/read",
   "html": "https://changminglou.xyz",
+  "search": "https://app.changminglou.xyz/api/search?q=keyword",
+  "cite": "https://changminglou.xyz/cite.md",
   "verify": "https://app.changminglou.xyz/api/verify",
   "verify_head": "https://changminglou.xyz/verify-head.json",
   "verify_head_ots": "https://changminglou.xyz/verify-head.json.ots",

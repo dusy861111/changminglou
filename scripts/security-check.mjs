@@ -78,7 +78,8 @@ try {
       'sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|BEGIN .*PRIVATE KEY|Bearer [A-Za-z0-9._-]{20,}',
       '--',
       '.',
-      ':(exclude)scripts/security-check.mjs'
+      ':(exclude)scripts/security-check.mjs',
+      ':(exclude)src/redact.mjs'
     ]);
     grepHits = out.split('\n').filter(Boolean).length;
   } catch {}

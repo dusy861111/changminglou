@@ -369,6 +369,47 @@ try {
   add('web app 用户', 'warn', `SSH 检查失败：${error.message.split('\n')[0]}`);
 }
 
+// 7f. web app 只应监听回环，给 cloudflared 用
+try {
+  const key = join(HOME, '.ssh', 'cm_ed25519');
+  const out = run('ssh', [
+    '-i', key,
+    '-o', 'BatchMode=yes',
+    '-o', 'ConnectTimeout=15',
+    '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+    deployHost(),
+    "ss -ltn | awk '$4 ~ /:8080$/ {print $4}'"
+  ], { timeout: 30000 }).trim();
+  add(
+    'web app 监听',
+    out.startsWith('127.0.0.1:8080') ? 'ok' : 'fail',
+    out ? `监听 ${out}` : '没有读到 8080'
+  );
+} catch (error) {
+  add('web app 监听', 'warn', `SSH 检查失败：${error.message.split('\n')[0]}`);
+}
+
+// 7g. app / worker 的 egress 基线跳转是否还在
+try {
+  const key = join(HOME, '.ssh', 'cm_ed25519');
+  const out = run('ssh', [
+    '-i', key,
+    '-o', 'BatchMode=yes',
+    '-o', 'ConnectTimeout=15',
+    '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+    deployHost(),
+    "iptables -C OUTPUT -m owner --uid-owner $(id -u cml-app) -j CML_EGRESS && " +
+      "iptables -C OUTPUT -m owner --uid-owner $(id -u cml-worker) -j CML_EGRESS && echo ok"
+  ], { timeout: 30000 }).trim();
+  add(
+    '出站基线',
+    out === 'ok' ? 'ok' : 'fail',
+    out === 'ok' ? 'app/worker 走 CML_EGRESS' : 'CML_EGRESS 跳转缺失'
+  );
+} catch (error) {
+  add('出站基线', 'warn', `SSH 检查失败：${error.message.split('\n')[0]}`);
+}
+
 // 8. 写报告
 const levelRank = { ok: 0, warn: 1, fail: 2 };
 const worst = checks.reduce((m, c) => Math.max(m, levelRank[c.level] || 0), 0);

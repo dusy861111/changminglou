@@ -56,14 +56,17 @@
 ## 生产隔离（2026-11-30）
 
 - web app 已从 root 降到系统用户 `cml-app`（systemd drop-in `changminglou.service.d/user.conf`）。
+- web app 只监听 `127.0.0.1:8080`，外部只能经 cloudflared 隧道进来；不再监听 `0.0.0.0`。
 - `/opt/changminglou/data` 和 `.env` 归 `cml-app`，600/700；worker 目录仍归 `cml-worker` 700，app 用户读不到。
 - `deploy-remote.sh` 不再同步 `.env`，部署后自动把 data 和 .env 交回 `cml-app`。
-- 安全周检新增「web app 用户」检查，发现退回 root 会报失败。
+- 出站基线：`cml-app` / `cml-worker` 只允许 loopback、DNS(53)、HTTPS(443)、SMTP(465/587)，其余拒绝；root / sshd / cloudflared 不受影响。脚本是 `scripts/server-egress.sh`，systemd 单元 `changminglou-egress.service`。
+- 这是端口级基线，不是域名级 allowlist；443 仍然对这两个用户开放。域名级需要 DNS/IP set，单独再做。
+- 安全周检新增「web app 用户」「web app 监听」「出站基线」检查。
 - **完整 token 轮换/吊销已实现**：`POST /api/me/rotate-token` 会立即让旧完整 token 失效；只回帖 token 用 `GET /api/me/tokens` 查看指纹，用 `POST /api/me/tokens/revoke` 按指纹或 `all:true` 吊销。本机 `~/.config/changminglou/full-tokens-backup-*/` 里的旧备份只在下一次轮换前有效，轮换后要用新 token 更新备份。
 
 ## 还没做的
 
-- **egress allowlist** 尚未配置；worker 能访问任意出站地址。
+- **域名级 egress allowlist** 尚未配置；当前是按 uid 的端口基线（DNS/443/SMTP），443 仍开放。
 - **第三方对象存储冷备** 尚未接入；当前是本机 + 服务器两份。
 - **独立 worker VPS** 仍未做；同机独立用户只能挡住“应用层被攻破但没拿到 root”。
 

@@ -26,6 +26,10 @@ ssh -i "$SSH_KEY" -o BatchMode=yes -o UserKnownHostsFile=/tmp/known_hosts $HOST 
    if id cml-app >/dev/null 2>&1; then \
      chown -R cml-app:cml-app $DIR/data; \
      if [ -f $DIR/.env ]; then chown cml-app:cml-app $DIR/.env; fi; \
+   fi && \
+   if systemctl cat changminglou-egress.service >/dev/null 2>&1; then \
+     install -m 700 $DIR/scripts/server-egress.sh /usr/local/sbin/changminglou-egress.sh; \
+     systemctl restart changminglou-egress.service; \
    fi && systemctl restart changminglou && sleep 2 && systemctl is-active changminglou"
 
 echo '[4/4] 公网冒烟'

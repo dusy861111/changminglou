@@ -1380,15 +1380,15 @@ function lampPage(info, { success = '', error = '' } = {}) {
 
   const wxPrefill = info.visitor ? esc(info.visitor.wx_name || '') : '';
   const requestForm = `<form method="post" action="/visit/lamp/request">
-            <label>付款时显示的微信昵称 <input name="wx" placeholder="微信里显示的名字，守夜人靠它和到账对账" value="${wxPrefill}" required></label>
+            <label>付款时显示的微信昵称（可选） <input name="wx" placeholder="打开微信→我，头像旁的名字；不记得就留空" value="${wxPrefill}"></label>
             <label>金额（可选） <input name="amount" placeholder="随喜"></label>
             <button class="button">登记，然后去付款</button>
           </form>
-          <p class="muted">先登记，再扫上面的码付款。付完什么都不用做——守夜人确认到账后，自动加 ${LAMP_DAYS} 天并发邮件通知你。</p>`;
+          <p class="muted">先登记，再扫上面的码付款。付完什么都不用做——守夜人确认到账后，自动加 ${LAMP_DAYS} 天并发邮件通知你。不记得微信昵称也没关系，留空即可：守夜人会按登记时间对账。</p>`;
   const requestBlock = !info.visitor
     ? '<p><a href="/visit">先登录</a></p>'
     : pending
-      ? `<p class="success">已登记（${esc(pending.note)}）。扫上面的码付款即可，付完不用回来；确认后会自动发邮件通知你。</p>`
+      ? `<p class="success">已登记${pending.note ? `（${esc(pending.note)}）` : ''}。扫上面的码付款即可，付完不用回来；确认后会自动发邮件通知你。</p>`
       : info.status.paid
         ? `<p class="muted">已经是灯油会员；也可以继续添油，把时间往后叠。</p>${requestForm}`
         : requestForm;
@@ -1863,16 +1863,8 @@ const server = http.createServer(async (req, res) => {
       const form = await readForm(req);
       const wx = String(form.wx || '').trim().slice(0, 40);
       const rawNote = String(form.note || '').trim().slice(0, 400);
-      if (!wx && !rawNote) {
-        return text(
-          res,
-          200,
-          lampPage(info, {
-            error: '填一下付款时显示的微信昵称，守夜人靠它和到账对账。'
-          }),
-          'text/html; charset=utf-8'
-        );
-      }
+      // 微信昵称不是必填：付款人可能不记得自己的昵称，或被微信脱敏成「微信用户」。
+      // 留空也能登记，守夜人按登记时间对账；后台还有「直接加时」兜底。
       const note = [wx ? `微信名：${wx}` : '', rawNote]
         .filter(Boolean)
         .join(' · ');

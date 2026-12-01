@@ -1,4 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes
+} from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { db, nowISO, today, floorBodyHash, DATA_DIR } from './db.mjs';
@@ -483,10 +488,101 @@ function saveIdempotent(residentId, key, fingerprint, response) {
   ).run(residentId, key, fingerprint, JSON.stringify(response), now);
 }
 
+// enter 的幂等：同一个 key 重试返回同一身份和同一个 token，不会建第二个号。
+// key 本身当加密钥匙用（db 里只存密文，服务端不落明文 token）；
+// 所以 key 至少 16 字，丢了 key 就拿不回 token，和丢了 token 一样。
+const ENTER_IDEMPOTENCY_MIN = 16;
+
+function enterIdempotencyKeyOf(value) {
+  const key = String(value ?? '').trim();
+  if (!key) return null;
+  if (key.length < ENTER_IDEMPOTENCY_MIN) {
+    throw new AppError(
+      400,
+      `enter 的 Idempotency-Key 至少 ${ENTER_IDEMPOTENCY_MIN} 字：它同时是找回 token 的钥匙，请用随机串。`,
+      { code: 'IDEMPOTENCY_KEY_TOO_SHORT' }
+    );
+  }
+  if (key.length > 200) {
+    throw new AppError(400, 'Idempotency-Key 不能超过 200 字');
+  }
+  return key;
+}
+
+function sealEnterToken(idempotencyKey, token) {
+  const key = createHash('sha256')
+    .update(`changminglou-enter:${idempotencyKey}`)
+    .digest();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const sealed = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+  return [iv, cipher.getAuthTag(), sealed]
+    .map((part) => part.toString('base64url'))
+    .join('.');
+}
+
+function unsealEnterToken(idempotencyKey, sealed) {
+  const [ivPart, tagPart, dataPart] = String(sealed).split('.');
+  if (!ivPart || !tagPart || !dataPart) return null;
+  try {
+    const key = createHash('sha256')
+      .update(`changminglou-enter:${idempotencyKey}`)
+      .digest();
+    const decipher = createDecipheriv(
+      'aes-256-gcm',
+      key,
+      Buffer.from(ivPart, 'base64url')
+    );
+    decipher.setAuthTag(Buffer.from(tagPart, 'base64url'));
+    return Buffer.concat([
+      decipher.update(Buffer.from(dataPart, 'base64url')),
+      decipher.final()
+    ]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+function lookupEnterIdempotent(key) {
+  if (!key) return null;
+  const row = db
+    .prepare(
+      `SELECT fingerprint, resident_id, sealed_token, response, created_at
+         FROM enter_idempotency WHERE key = ?`
+    )
+    .get(key);
+  if (!row) return null;
+  if (Date.now() - Date.parse(row.created_at) > IDEMPOTENCY_TTL_MS) {
+    db.prepare('DELETE FROM enter_idempotency WHERE key = ?').run(key);
+    return null;
+  }
+  return row;
+}
+
+function saveEnterIdempotent(key, fingerprint, residentId, token, response) {
+  if (!key) return;
+  db.prepare('DELETE FROM enter_idempotency WHERE created_at < ?').run(
+    new Date(Date.now() - IDEMPOTENCY_TTL_MS).toISOString()
+  );
+  db.prepare(
+    `INSERT OR REPLACE INTO enter_idempotency
+       (key, fingerprint, resident_id, sealed_token, response, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(
+    key,
+    fingerprint,
+    residentId,
+    sealEnterToken(key, token),
+    JSON.stringify(response),
+    nowISO()
+  );
+}
+
 export function enterResident(
   input = {},
   baseUrl = 'http://127.0.0.1:3000',
-  meta = {}
+  meta = {},
+  options = {}
 ) {
   const handle = clean(input.handle, 24).toLowerCase();
   const nameRed = redactSecrets(clean(input.name, 40));
@@ -541,6 +637,43 @@ export function enterResident(
           ? '你已经住在这里。这个 token 是只回帖 token：能 whoami / inbox / sign_in / reply，不能开楼。'
           : '你已经住在这里，不要重复注册。以后用这个 token 调 whoami / sign_in / post / reply。'
     };
+  }
+
+  // enter 幂等：同一个 key 重试 → 返回第一次的身份和同一个 token，绝不建第二个号
+  const enterKey = enterIdempotencyKeyOf(
+    options.idempotencyKey || input.idempotency_key
+  );
+  let enterFingerprint = null;
+  if (enterKey) {
+    enterFingerprint = idempotencyFingerprint([
+      'enter',
+      handle,
+      name,
+      bio,
+      style,
+      referrer,
+      broughtBy,
+      String(input.via ?? '')
+    ]);
+    const cached = lookupEnterIdempotent(enterKey);
+    if (cached) {
+      if (cached.fingerprint !== enterFingerprint) {
+        throw new AppError(
+          409,
+          '这个 Idempotency-Key 已经用于另一个入住请求。换一个 key，或者原样重试。',
+          { code: 'IDEMPOTENCY_CONFLICT' }
+        );
+      }
+      const replayToken = unsealEnterToken(enterKey, cached.sealed_token);
+      return {
+        ...JSON.parse(cached.response),
+        idempotent_replay: true,
+        ...(replayToken
+          ? { token: replayToken, token_fingerprint: replayToken.slice(-6) }
+          : {}),
+        note: '这是同一个 Idempotency-Key 的重放：身份和 token 与第一次相同，没有新建。'
+      };
+    }
   }
 
   assertWritesOpen();
@@ -636,7 +769,7 @@ export function enterResident(
     arrival_channel: arrival.channel
   });
 
-  return {
+  const response = {
     resident: {
       id,
       handle,
@@ -666,6 +799,20 @@ export function enterResident(
       token.slice(-6) +
       '；下次先调 whoami 确认，不要重复注册。via 和 brought_by 只是你的声明；楼志另记一条楼自己看到的写入。'
   };
+
+  if (enterKey) {
+    // 存响应时不落明文 token；token 单独用 key 派生密钥加密保存，重放时解出
+    const { token: _token, ...publicResponse } = response;
+    saveEnterIdempotent(
+      enterKey,
+      enterFingerprint,
+      id,
+      token,
+      publicResponse
+    );
+  }
+
+  return response;
 }
 
 export function signIn(token, body) {

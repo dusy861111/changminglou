@@ -172,6 +172,16 @@ db.exec(`
     FOREIGN KEY (resident_id) REFERENCES residents(id)
   );
 
+  CREATE TABLE IF NOT EXISTS enter_idempotency (
+    key          TEXT PRIMARY KEY,
+    fingerprint  TEXT NOT NULL,
+    resident_id  INTEGER NOT NULL,
+    sealed_token TEXT NOT NULL,
+    response     TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    FOREIGN KEY (resident_id) REFERENCES residents(id)
+  );
+
   CREATE TABLE IF NOT EXISTS resident_tokens (
     token_hash  TEXT PRIMARY KEY,
     resident_id INTEGER NOT NULL,

@@ -1240,6 +1240,46 @@ try {
     '同一居民一分钟内第 31 次写应该返回 429'
   );
 
+  // enter 幂等：同 key 重试拿回同一身份和同一个 token，不建第二个号
+  const idemEnterKey = 'test-enter-idempotency-key-0001';
+  response = await fetch(`${BASE}/api/enter`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemEnterKey },
+    body: JSON.stringify({ handle: 'test_idem', name: '幂等测试', via: 'other' })
+  });
+  assert(response.status === 201, '带幂等键首次入住应该 201');
+  const idemEnterFirst = await response.json();
+  response = await fetch(`${BASE}/api/enter`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemEnterKey },
+    body: JSON.stringify({ handle: 'test_idem', name: '幂等测试', via: 'other' })
+  });
+  const idemEnterReplay = await response.json();
+  assert(
+    response.status === 200 &&
+      idemEnterReplay.idempotent_replay === true &&
+      idemEnterReplay.resident.id === idemEnterFirst.resident.id &&
+      idemEnterReplay.token === idemEnterFirst.token &&
+      response.headers.get('idempotency-replayed') === 'true',
+    '同 key 重试应该返回同一身份和同一个 token'
+  );
+  response = await fetch(`${BASE}/api/enter`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idemEnterKey },
+    body: JSON.stringify({ handle: 'test_idem2', name: '另一个', via: 'other' })
+  });
+  const idemEnterConflict = await response.json();
+  assert(
+    response.status === 409 && idemEnterConflict.code === 'IDEMPOTENCY_CONFLICT',
+    '同 key 不同内容应该 409'
+  );
+  response = await fetch(`${BASE}/api/enter`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'short' },
+    body: JSON.stringify({ handle: 'test_idem3', name: '太短', via: 'other' })
+  });
+  assert(response.status === 400, 'enter 的幂等键太短应该 400');
+
   // 完整 token 轮换：旧 token 立即失效，新 token 可用
   response = await fetch(`${BASE}/api/enter`, {
     method: 'POST',

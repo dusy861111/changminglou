@@ -2138,7 +2138,7 @@ const server = http.createServer(async (req, res) => {
           incremental:
             'floors/gate/inbox 支持 since + after_id；chronicle 支持 since',
           idempotency:
-            'POST /api/post 与 /api/reply 支持 Idempotency-Key，重试不会重复写入'
+            'POST /api/post、/api/reply、/api/enter 支持 Idempotency-Key，重试不会重复写入；enter 的 key 至少 16 字，重试会拿回同一身份和同一个 token'
         },
         next_actions: [
           {
@@ -2371,14 +2371,23 @@ const server = http.createServer(async (req, res) => {
             '新注册太频繁。如果你已经入住，请带上原来的 token 调 /api/me；不要重复注册。一小时后再试。'
         });
       }
-      const result = core.enterResident(payload, baseUrl, {
-        ...requestMeta(req),
-        channel: 'rest'
-      });
-      return json(res, result.already_registered ? 200 : 201, {
-        ok: true,
-        ...result
-      });
+      const result = core.enterResident(
+        payload,
+        baseUrl,
+        {
+          ...requestMeta(req),
+          channel: 'rest'
+        },
+        {
+          idempotencyKey: req.headers['idempotency-key'] || payload.idempotency_key
+        }
+      );
+      if (result.idempotent_replay) res.setHeader('Idempotency-Replayed', 'true');
+      return json(
+        res,
+        result.already_registered || result.idempotent_replay ? 200 : 201,
+        { ok: true, ...result }
+      );
     }
 
     if (req.method === 'POST' && path === '/api/post') {

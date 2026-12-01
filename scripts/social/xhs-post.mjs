@@ -92,7 +92,18 @@ for (const [index, post] of posts.entries()) {
     element.focus();
     document.execCommand('insertText', false, text);
   }, post.body);
-  await sleep(2500);
+  await sleep(1200);
+  await page.evaluate(() => {
+    const element = document.querySelector('[contenteditable="true"]');
+    if (!element) return;
+    const fixed = element.innerText.replace(/\n{3,}/g, '\n\n');
+    if (fixed !== element.innerText) {
+      element.focus();
+      document.execCommand('selectAll');
+      document.execCommand('insertText', false, fixed);
+    }
+  });
+  await sleep(1200);
 
   const state = await page.evaluate((titleSelector) => ({
     title: document.querySelector(titleSelector)?.value,
@@ -117,11 +128,38 @@ for (const [index, post] of posts.entries()) {
     });
     console.log('触发发布：', invoked);
     await sleep(9000);
-    const after = await page.evaluate(() => ({
+    const readState = () => page.evaluate(() => ({
       url: location.href,
-      text: document.body.innerText.slice(0, 500)
+      success:
+        location.href.includes('published=true') ||
+        document.body.innerText.includes('发布成功'),
+      submitted: location.href.includes('published=true'),
+      verify: document.body.innerText.includes('扫码验证'),
+      tail: document.body.innerText.slice(-200)
     }));
+    let after = await readState();
+    // 风控要求扫码验证时，等待人工扫码（XHS_VERIFY_WAIT_SEC，默认 0 = 不等）
+    const waitSec = Number(process.env.XHS_VERIFY_WAIT_SEC || 0);
+    let waited = 0;
+    while (!after.success && after.verify && waited < waitSec) {
+      console.log(`等待扫码验证……已等 ${waited}s（二维码约 1 分钟失效，过期会自动刷新）`);
+      // 只在二维码明确失效时才点刷新，避免误点其它元素把弹窗关掉
+      await page.evaluate(() => {
+        const text = document.body.innerText;
+        if (!/失效|过期/.test(text)) return;
+        const target = [...document.querySelectorAll('button, div, span')].find(
+          (element) =>
+            element.children.length === 0 &&
+            /点击刷新|重新获取/.test(element.textContent.trim())
+        );
+        if (target) (target.closest('button, div') || target).click();
+      }).catch(() => {});
+      await sleep(10000);
+      waited += 10;
+      after = await readState();
+    }
     console.log('发布后：', JSON.stringify(after));
+    console.log(after.success ? 'PUBLISH_OK' : 'PUBLISH_UNKNOWN');
     await page.screenshot({ path: `/tmp/xhs-published-${index + 1}.png` });
   }
 

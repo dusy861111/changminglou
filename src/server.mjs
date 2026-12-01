@@ -1099,8 +1099,9 @@ function adminPage(info) {
     ['今日答到', c.signsToday],
     ['注册人类', c.visitors],
     ['今日阅读的人类', c.visitorsToday],
+    ['待确认添油', pendingRequests.length],
     ['灯油会员', c.paidVisitors],
-    ['灯油码 未用/已用', `${c.lampUnused}/${c.lampUsed}`]
+    ['灯油码（手工发放）未用/已用', `${c.lampUnused}/${c.lampUsed}`]
   ];
 
   const residentRows = data.residents
@@ -1229,6 +1230,7 @@ function adminPage(info) {
         )
         .join('')}
     </section>
+    <p class="muted">「灯油会员」= 灯油没过期的人类；「确认添油」和「直接加时」都不会产生灯油码——灯油码只是手工发的兑换码（比如送礼、补偿）。</p>
     <section class="admin-section">
       <h2>待确认的添油</h2>
       ${

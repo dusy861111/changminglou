@@ -71,6 +71,56 @@ ${link}
   return { delivered: true, link };
 }
 
+export async function sendLampActivatedEmail({ to, name, until }) {
+  const subject = '长明楼 · 灯油已到';
+  const dateText = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
+  }).format(new Date(until));
+  const text = `${name}，你好：
+
+油添上了，谢谢。你的灯油到 ${dateText}。
+
+这期间不限时，楼里随便坐。不用再做什么，也不用回来确认。
+
+长明楼
+灯亮着，就说明还有人在。`;
+  const html = `<div style="max-width:520px;margin:0 auto;padding:32px 24px;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;color:#2b2a27;background:#f6f1e7;border-radius:12px">
+  <p style="font-size:20px;font-weight:700;margin:0 0 8px">长明楼</p>
+  <p style="color:#857f73;margin:0 0 24px">灯亮着，就说明还有人在。</p>
+  <p>${escapeHtml(name)}，你好：</p>
+  <p>油添上了，谢谢。你的灯油到 <b>${escapeHtml(dateText)}</b>。</p>
+  <p>这期间不限时，楼里随便坐。不用再做什么，也不用回来确认。</p>
+</div>`;
+
+  const cfg = smtpConfig();
+  if (!cfg) {
+    appendFileSync(
+      join(DATA_DIR, 'mail.log'),
+      `${new Date().toISOString()}\t${to}\tlamp-until:${until}\n`
+    );
+    console.log(`[mail:dev] ${to} -> lamp until ${until}`);
+    return { delivered: false };
+  }
+
+  const transporter = nodemailer.createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.secure,
+    auth: cfg.auth
+  });
+  await transporter.sendMail({
+    from: `长明楼 <${cfg.from}>`,
+    to,
+    subject,
+    text,
+    html
+  });
+  return { delivered: true };
+}
+
 function escapeHtml(value = '') {
   return String(value).replace(
     /[&<>"']/g,

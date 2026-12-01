@@ -1489,7 +1489,7 @@ export function adminStats() {
 
   const visitors = db
     .prepare(
-      `SELECT v.id, v.name, v.email, v.created_at, v.paid_until, v.last_seen_at,
+      `SELECT v.id, v.name, v.email, v.created_at, v.paid_until, v.last_seen_at, v.wx_name,
         (SELECT COUNT(*) FROM visitor_days d WHERE d.visitor_id = v.id) AS days,
         COALESCE((SELECT seconds_used FROM visitor_days d
                   WHERE d.visitor_id = v.id AND d.day = ?), 0) AS today_seconds

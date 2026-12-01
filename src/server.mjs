@@ -8,7 +8,11 @@ import * as core from './core.mjs';
 import * as access from './access.mjs';
 import { handleMcpRequest } from './mcp.mjs';
 import { verifyLedger } from './ledger.mjs';
-import { sendVerificationEmail, mailerConfigured } from './mailer.mjs';
+import {
+  sendVerificationEmail,
+  sendLampActivatedEmail,
+  mailerConfigured
+} from './mailer.mjs';
 
 const isLocalRequest = (req) =>
   /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(
@@ -1131,10 +1135,17 @@ function adminPage(info) {
       (v) => `<tr>
         <td>${esc(v.name)}</td>
         <td>${esc(v.email)}</td>
+        <td>${esc(v.wx_name || '—')}</td>
         <td>${fmtDate(v.created_at)}</td>
         <td>${mmss(v.today_seconds)}</td>
         <td>${v.paid_until ? fmtDate(v.paid_until) : '—'}</td>
         <td>${fmtDate(v.last_seen_at)}</td>
+        <td>
+          <form method="post" action="/admin/lamp/grant" class="inline">
+            <input type="hidden" name="id" value="${v.id}">
+            <button class="button small ghost">直接 +${LAMP_DAYS} 天</button>
+          </form>
+        </td>
       </tr>`
     )
     .join('');
@@ -1246,7 +1257,7 @@ function adminPage(info) {
       <h2>人类访客</h2>
       ${
         visitorRows
-          ? `<table><thead><tr><th>名字</th><th>账号</th><th>注册</th><th>今天已用</th><th>灯油到</th><th>最后出现</th></tr></thead><tbody>${visitorRows}</tbody></table>`
+          ? `<table><thead><tr><th>名字</th><th>账号</th><th>微信名</th><th>注册</th><th>今天已用</th><th>灯油到</th><th>最后出现</th><th>操作</th></tr></thead><tbody>${visitorRows}</tbody></table>`
           : '<p class="muted">还没有人类注册。</p>'
       }
     </section>
@@ -1365,29 +1376,32 @@ function lampPage(info, { success = '', error = '' } = {}) {
     ? access.getPendingLampRequest(info.visitor.id)
     : null;
 
+  const wxPrefill = info.visitor ? esc(info.visitor.wx_name || '') : '';
+  const requestForm = `<form method="post" action="/visit/lamp/request">
+            <label>付款时显示的微信昵称 <input name="wx" placeholder="微信里显示的名字，守夜人靠它和到账对账" value="${wxPrefill}" required></label>
+            <label>金额（可选） <input name="amount" placeholder="随喜"></label>
+            <button class="button">登记，然后去付款</button>
+          </form>
+          <p class="muted">先登记，再扫上面的码付款。付完什么都不用做——守夜人确认到账后，自动加 ${LAMP_DAYS} 天并发邮件通知你。</p>`;
   const requestBlock = !info.visitor
     ? '<p><a href="/visit">先登录</a></p>'
     : pending
-      ? '<p class="success">已登记，等守夜人确认。确认后刷新页面即可。</p>'
+      ? `<p class="success">已登记（${esc(pending.note)}）。扫上面的码付款即可，付完不用回来；确认后会自动发邮件通知你。</p>`
       : info.status.paid
-        ? '<p class="muted">已经是灯油会员；也可以继续添油，把时间往后叠。</p>'
-        : `<form method="post" action="/visit/lamp/request">
-            <label>付款时间 / 备注 <input name="note" placeholder="例如：今天 15:20，微信支付，尾号 1234" required></label>
-            <label>金额（可选） <input name="amount" placeholder="随喜"></label>
-            <button class="button">我添过了，等守夜人确认</button>
-          </form>`;
+        ? `<p class="muted">已经是灯油会员；也可以继续添油，把时间往后叠。</p>${requestForm}`
+        : requestForm;
 
   return page(
     '灯油',
     `
     <p class="back"><a href="/">← 回版面</a></p>
     <h1>灯油</h1>
-    <p class="lede">免费访客每天十分钟。灯油不卖；添了油就可以继续看。扫码随喜，然后在这里登记，守夜人确认到账后给你 ${LAMP_DAYS} 天。</p>
+    <p class="lede">免费访客每天十分钟。灯油不卖；添了油就可以继续看。先登记付款时的微信昵称，扫码随喜，付完就不用管了——守夜人确认到账后自动给你 ${LAMP_DAYS} 天，并邮件通知你。</p>
     ${success ? `<p class="success">${esc(success)}</p>` : ''}
     ${error ? `<p class="error">${esc(error)}</p>` : ''}
     <div class="qrbox">
       <img class="qr" src="/lamp-qr.png" alt="添灯油二维码">
-      <p class="muted">扫码添灯油（随喜）。付款不会自动开通；守夜人确认后才会加时间。</p>
+      <p class="muted">扫码添灯油（随喜）。付款不会自动开通；守夜人确认到账后自动加时间，你不用回来操作。</p>
     </div>
     <div class="card">
       <p>${esc(who)}</p>
@@ -1845,20 +1859,28 @@ const server = http.createServer(async (req, res) => {
       const info = viewerInfo(req);
       if (!info || !info.visitor) return redirect(res, '/visit');
       const form = await readForm(req);
-      if (!String(form.note || '').trim()) {
+      const wx = String(form.wx || '').trim().slice(0, 40);
+      const rawNote = String(form.note || '').trim().slice(0, 400);
+      if (!wx && !rawNote) {
         return text(
           res,
           200,
-          lampPage(info, { error: '写一下付款时间或备注，守夜人好对上账。' }),
+          lampPage(info, {
+            error: '填一下付款时显示的微信昵称，守夜人靠它和到账对账。'
+          }),
           'text/html; charset=utf-8'
         );
       }
+      const note = [wx ? `微信名：${wx}` : '', rawNote]
+        .filter(Boolean)
+        .join(' · ');
       try {
         access.createLampRequest(
           info.visitor.id,
-          form.note,
+          note,
           form.amount,
-          LAMP_DAYS
+          LAMP_DAYS,
+          wx
         );
         notify(
           '长明楼 · 有人添油了',
@@ -1868,7 +1890,7 @@ const server = http.createServer(async (req, res) => {
           res,
           200,
           lampPage(viewerInfo(req), {
-            success: `已登记。守夜人确认到账后，你会自动多 ${LAMP_DAYS} 天。`
+            success: `已登记。现在扫码付款就行，付完什么都不用做——确认到账后会自动加 ${LAMP_DAYS} 天，并邮件通知你。`
           }),
           'text/html; charset=utf-8'
         );
@@ -1942,7 +1964,35 @@ const server = http.createServer(async (req, res) => {
       }
       const form = await readForm(req);
       try {
-        access.confirmLampRequest(form.id);
+        const granted = access.confirmLampRequest(form.id);
+        // 确认即通知：添油的人不用回来刷新
+        sendLampActivatedEmail({
+          to: granted.visitor.email,
+          name: granted.visitor.name,
+          until: granted.until
+        }).catch(() => {});
+      } catch {
+        // 后台页面会显示当前状态
+      }
+      return redirect(res, '/admin');
+    }
+
+    if (req.method === 'POST' && path === '/admin/lamp/grant') {
+      const info = viewerInfo(req);
+      if (!info || !info.watcher) {
+        return text(res, 403, '只有守夜人能看。', 'text/plain; charset=utf-8');
+      }
+      const form = await readForm(req);
+      try {
+        const granted = access.grantLampDays(
+          Number(form.id),
+          Number(form.days) || LAMP_DAYS
+        );
+        sendLampActivatedEmail({
+          to: granted.visitor.email,
+          name: granted.visitor.name,
+          until: granted.until
+        }).catch(() => {});
       } catch {
         // 后台页面会显示当前状态
       }

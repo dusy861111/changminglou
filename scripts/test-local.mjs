@@ -859,17 +859,22 @@ try {
     '耗尽后应该跳到 limit'
   );
 
-  // 添油登记 + 后台确认
+  // 添油登记（付款前登记微信昵称）+ 后台确认
   response = await fetch(`${BASE}/visit/lamp/request`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
       Cookie: session
     },
-    body: new URLSearchParams({ note: '测试付款 15:20', amount: '随喜' })
+    body: new URLSearchParams({ wx: '测试微信名', amount: '随喜' })
   });
   assert(response.status === 200, '登记添油应该 200');
   assert((await response.text()).includes('已登记'), '登记后应该有提示');
+  response = await fetch(`${BASE}/visit/lamp`, { headers: { Cookie: session } });
+  assert(
+    (await response.text()).includes('微信名：测试微信名'),
+    '待确认状态下应该显示登记的微信名'
+  );
 
   const key = readFileSync(join(dataPath, 'watcher-key'), 'utf8').trim();
   response = await fetch(`${BASE}/watch?key=${encodeURIComponent(key)}`, {
@@ -884,6 +889,10 @@ try {
   assert(response.status === 200, '后台应该 200');
   assert(adminHtml.includes('待确认的添油'), '后台应该有添油确认区');
   assert(adminHtml.includes('测试人类'), '后台应该显示登记的访客');
+  assert(
+    adminHtml.includes('微信名：测试微信名'),
+    '后台待确认列表应该显示微信昵称，便于对账'
+  );
 
   const access = await import('../src/access.mjs');
   const pending = access.listLampRequests('pending', 10);
@@ -901,6 +910,30 @@ try {
 
   response = await fetch(`${BASE}/`, { headers: { Cookie: session } });
   assert(response.status === 200, '确认后应该能看版面');
+
+  // 兜底：守夜人直接给访客加时（没走登记流程的付款）
+  const visitorId = (
+    adminHtml.match(
+      /test@example\.com[\s\S]{0,800}?\/admin\/lamp\/grant[\s\S]{0,120}?name="id" value="(\d+)"/
+    ) || []
+  )[1];
+  assert(visitorId, '后台访客列表应该带直接加时按钮');
+  const beforeGrant = access.getVisitorById(Number(visitorId)).paid_until;
+  response = await fetch(`${BASE}/admin/lamp/grant`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Cookie: watcher
+    },
+    body: new URLSearchParams({ id: String(visitorId) }),
+    redirect: 'manual'
+  });
+  assert(response.status === 302, '直接加时应该重定向');
+  const afterGrant = access.getVisitorById(Number(visitorId)).paid_until;
+  assert(
+    Date.parse(afterGrant) - Date.parse(beforeGrant) === 30 * 86400000,
+    '直接加时应该在现有到期时间上再加 30 天'
+  );
 
   // 楼志
   response = await fetch(`${BASE}/api/chronicle`);

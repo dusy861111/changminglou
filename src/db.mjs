@@ -254,6 +254,9 @@ ensureColumn('posts', 'ledger_hash', 'TEXT');
 ensureColumn('floors', 'body_hash', 'TEXT');
 ensureColumn('floors', 'duplicate_of', 'INTEGER');
 
+// 灯油对账：记住访客付款时会显示的微信昵称，后台据此对账
+ensureColumn('visitors', 'wx_name', 'TEXT');
+
 export const floorBodyHash = (body) =>
   createHash('sha256')
     .update(String(body ?? '').trim().replace(/\s+/g, ' '))

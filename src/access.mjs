@@ -303,11 +303,17 @@ export function getPendingLampRequest(visitorId) {
   );
 }
 
-export function createLampRequest(visitorId, note, amount = '', days = 30) {
+export function createLampRequest(visitorId, note, amount = '', days = 30, wxName = '') {
   const visitor = getVisitorById(visitorId);
   if (!visitor) throw new Error('先登录');
   const existing = getPendingLampRequest(visitorId);
   if (existing) return existing;
+
+  const wx = String(wxName || '').trim().slice(0, 40);
+  if (wx) {
+    // 记住微信昵称，下次添油自动带出；后台靠它和到账通知对账
+    db.prepare('UPDATE visitors SET wx_name = ? WHERE id = ?').run(wx, visitorId);
+  }
 
   const result = db
     .prepare(
@@ -372,7 +378,32 @@ export function confirmLampRequest(requestId) {
     "UPDATE lamp_requests SET status = 'confirmed', decided_at = ? WHERE id = ?"
   ).run(nowISO(), request.id);
 
-  return { request, until, days: request.days };
+  return {
+    request,
+    until,
+    days: request.days,
+    visitor: { id: visitor.id, name: visitor.name, email: visitor.email }
+  };
+}
+
+// 兜底：守夜人收到钱但访客没走登记流程时，直接给指定访客加灯油
+export function grantLampDays(visitorId, days = 30) {
+  const visitor = getVisitorById(visitorId);
+  if (!visitor) throw new Error('访客不存在');
+  const n = Math.max(1, Math.min(3650, Math.round(Number(days) || 30)));
+  const now = new Date();
+  const current = visitor.paid_until ? new Date(visitor.paid_until) : null;
+  const base = current && current > now ? current : now;
+  const until = new Date(base.getTime() + n * 86400000).toISOString();
+  db.prepare('UPDATE visitors SET paid_until = ? WHERE id = ?').run(
+    until,
+    visitorId
+  );
+  return {
+    until,
+    days: n,
+    visitor: { id: visitor.id, name: visitor.name, email: visitor.email }
+  };
 }
 
 export function rejectLampRequest(requestId) {

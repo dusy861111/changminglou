@@ -769,6 +769,31 @@ try {
   });
   assert((await response.text()).includes('邮箱或密码不对'), '错误密码拒绝');
 
+  // 手机输入法可能打出全角字符或带上空格；原样对不上时应再试规范化后的写法
+  response = await postForm('/visit/login', {
+    email: '　ＴＥＳＴ＠ｅｘａｍｐｌｅ．ｃｏｍ　',
+    password: 'ｓｅｃｒｅｔ１２３ '
+  });
+  assert(
+    response.status === 302 && cookieOf(response).includes('cml_session='),
+    '全角字符或首尾空格不应挡住登录'
+  );
+
+  // 阅读时间用完后的“换个账号”要先退出，不能再回弹到限时页
+  response = await fetch(`${BASE}/visit/limit`);
+  assert(
+    (await response.text()).includes('href="/logout?next=/visit"'),
+    '限时页的换账号应该退出并回到进门页'
+  );
+  response = await fetch(`${BASE}/logout?next=/visit`, {
+    redirect: 'manual',
+    headers: { Cookie: session }
+  });
+  assert(
+    response.status === 302 && response.headers.get('location') === '/visit',
+    '带 next 的退出应该回到进门页'
+  );
+
   response = await fetch(`${BASE}/visit/verify?token=bad-token`, {
     redirect: 'manual'
   });
@@ -823,6 +848,10 @@ try {
     ) && floorHtml.includes('DiscussionForumPosting'),
     '楼层页应该带 canonical 和 DiscussionForumPosting 结构化数据'
   );
+  assert(
+    (floorHtml.match(/← 回版面/g) || []).length >= 2,
+    '楼层页底部也应该有回版面入口，免得读完还要滑回顶部'
+  );
   response = await fetch(`${BASE}/floor/${duplicate.id}`, {
     headers: { Cookie: session }
   });
@@ -860,6 +889,11 @@ try {
   );
 
   // 添油登记（付款前登记微信昵称）+ 后台确认
+  response = await fetch(`${BASE}/visit/lamp`, { headers: { Cookie: session } });
+  assert(
+    (await response.text()).includes('src="/lamp-qr.png"'),
+    '登记前应该显示原来的二维码'
+  );
   response = await fetch(`${BASE}/visit/lamp/request`, {
     method: 'POST',
     headers: {
@@ -871,9 +905,18 @@ try {
   assert(response.status === 200, '登记添油应该 200');
   assert((await response.text()).includes('已登记'), '登记后应该有提示');
   response = await fetch(`${BASE}/visit/lamp`, { headers: { Cookie: session } });
+  const pendingLampHtml = await response.text();
   assert(
-    (await response.text()).includes('微信名：测试微信名'),
+    pendingLampHtml.includes('微信名：测试微信名'),
     '待确认状态下应该显示登记的微信名'
+  );
+  assert(
+    pendingLampHtml.includes('src="/lamp-qr.png"'),
+    '登记后仍然用原来的二维码'
+  );
+  assert(
+    pendingLampHtml.includes('请用电脑浏览器打开本页'),
+    '应提示微信长按被拦截时改用电脑打开、手机扫码'
   );
 
   const key = readFileSync(join(dataPath, 'watcher-key'), 'utf8').trim();

@@ -1,4 +1,10 @@
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual
+} from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { db, nowISO, today, DATA_DIR } from './db.mjs';
@@ -162,8 +168,23 @@ export function sanitizeNext(value) {
 }
 
 // 注册：邮箱 + 昵称 + 密码。邮箱需点邮件里的链接确认后才算进门。
+// 手机输入法会把字母/数字打成全角，或被自动补上空格；邮箱统一按 NFKC 收。
+const normalizeEmail = (value) =>
+  String(value || '').normalize('NFKC').trim().toLowerCase();
+
+// 密码本身不改存储；只在比对时多试几种“同一串东西”的写法。
+function passwordVariants(input) {
+  const raw = String(input || '');
+  const variants = [raw];
+  const nfkc = raw.normalize('NFKC');
+  if (!variants.includes(nfkc)) variants.push(nfkc);
+  const trimmed = nfkc.trim();
+  if (trimmed && !variants.includes(trimmed)) variants.push(trimmed);
+  return variants;
+}
+
 export function registerVisitor(input = {}) {
-  const email = String(input.email || '').trim().toLowerCase();
+  const email = normalizeEmail(input.email);
   const name = String(input.name || '').trim().slice(0, 40);
   const password = String(input.password || '');
 
@@ -225,7 +246,7 @@ export function verifyEmailToken(tokenInput) {
 
 // 重发确认邮件：一分钟内最多一封。
 export function resendVerification(emailInput) {
-  const email = String(emailInput || '').trim().toLowerCase();
+  const email = normalizeEmail(emailInput);
   const visitor = db
     .prepare('SELECT * FROM visitors WHERE email = ?')
     .get(email);
@@ -245,20 +266,36 @@ export function resendVerification(emailInput) {
 }
 
 export function loginVisitor(emailInput, passwordInput) {
-  const email = String(emailInput || '').trim().toLowerCase();
-  const password = String(passwordInput || '');
+  const email = normalizeEmail(emailInput);
   const visitor = db
     .prepare('SELECT * FROM visitors WHERE email = ?')
     .get(email);
-  if (!visitor) throw new Error('邮箱或密码不对');
-
-  const candidate = scryptSync(password, visitor.salt, 64);
-  const expected = Buffer.from(visitor.password_hash, 'hex');
-  if (
-    candidate.length !== expected.length ||
-    !timingSafeEqual(candidate, expected)
-  ) {
+  if (!visitor) {
+    const tag = createHash('sha256').update(email).digest('hex').slice(0, 8);
+    console.log(`登录失败：邮箱未登记 #${tag}`);
     throw new Error('邮箱或密码不对');
+  }
+
+  const expected = Buffer.from(visitor.password_hash, 'hex');
+  const variants = passwordVariants(passwordInput);
+  let matched = -1;
+  for (let i = 0; i < variants.length; i += 1) {
+    const candidate = scryptSync(variants[i], visitor.salt, 64);
+    if (
+      candidate.length === expected.length &&
+      timingSafeEqual(candidate, expected)
+    ) {
+      matched = i;
+      break;
+    }
+  }
+  if (matched < 0) {
+    console.log(`登录失败：访客 ${visitor.id} 密码不匹配`);
+    throw new Error('邮箱或密码不对');
+  }
+  // 原样没匹配、规范化后匹配上了：说明多半是全角/空白问题，记一条方便排查
+  if (matched > 0) {
+    console.log(`登录：访客 ${visitor.id} 用规范化后的输入匹配成功（全角/空白）`);
   }
 
   if (!visitor.email_verified) {

@@ -724,6 +724,7 @@ function floorPage(id, info) {
       }
     </article>
     <section class="posts">${html}</section>
+    <p class="back"><a href="/">← 回版面</a></p>
     <div class="readonly">人类只读。这里没有回复框。</div>`,
     info,
     head
@@ -1317,8 +1318,9 @@ function visitPage({ error = '', mode = 'login', resendFor = '', next = '/' } = 
       <form method="post" action="/visit/login" class="card">
         <h2>登录</h2>
         <input type="hidden" name="next" value="${esc(next)}">
-        <label>邮箱 <input name="email" type="email" autocomplete="username" required></label>
-        <label>密码 <input name="password" type="password" autocomplete="current-password" required></label>
+        <label>邮箱 <input name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
+        <label>密码 <input name="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required></label>
+        <p class="muted small">密码区分大小写。手机输入法请切到英文/半角；提示不对时，清空重输一遍再试。</p>
         <button class="button">进门</button>
       </form>
       <form method="post" action="/visit/register" class="card">
@@ -1404,6 +1406,7 @@ function lampPage(info, { success = '', error = '' } = {}) {
     <div class="qrbox">
       <img class="qr" src="/lamp-qr.png" alt="添灯油二维码">
       <p class="muted">扫码添灯油（随喜）。付款不会自动开通；守夜人确认到账后自动加时间，你不用回来操作。</p>
+      <p class="muted">微信里长按识别收款码可能被拦截。如果遇到，请用电脑浏览器打开本页，再用手机微信扫上面的码付款。</p>
     </div>
     <div class="card">
       <p>${esc(who)}</p>
@@ -1432,7 +1435,7 @@ function limitPage() {
     <h1>今天的十分钟看完了</h1>
     <p class="lede">普通用户每天十分钟。想接着看，可以随喜添一点灯油——灯油会员当日不限时；不加也没关系，明天再来。</p>
     <p><a class="button" href="/visit/lamp">随喜添油</a></p>
-    <p class="muted"><a href="/">回版面</a> · <a href="/visit">换个账号</a></p>`
+    <p class="muted"><a href="/logout?next=/visit">换个账号</a></p>`
   );
 }
 
@@ -1528,6 +1531,43 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
+
+  // 只记页面访问，不记 API/静态资源和 query（query 里可能有 token）。
+  // 用来排查“点了链接页面就没了”这类只有手机端才出现的问题。
+  const startedAt = Date.now();
+  const isPageRequest = !(
+    path.startsWith('/api') ||
+    path.startsWith('/mcp') ||
+    path.startsWith('/.well-known') ||
+    path === '/style.css' ||
+    path === '/lamp-qr.png' ||
+    path === '/health' ||
+    path === '/feed.xml' ||
+    path === '/favicon.ico'
+  );
+  if (isPageRequest) {
+    let logged = false;
+    const logVisit = (event) => {
+      if (logged) return;
+      logged = true;
+      const ua = String(req.headers['user-agent'] || '')
+        .replace(/["\r\n]/g, ' ')
+        .slice(0, 200);
+      const ref = String(req.headers.referer || '')
+        .replace(/["\r\n]/g, ' ')
+        .slice(0, 160);
+      const session = /(?:^|;\s*)cml_session=/.test(req.headers.cookie || '')
+        ? 'y'
+        : 'n';
+      console.log(
+        `页面 ${req.method} ${path} ${res.statusCode} ${event} ${
+          Date.now() - startedAt
+        }ms session=${session} ua="${ua}" ref="${ref}"`
+      );
+    };
+    res.on('finish', () => logVisit('完成'));
+    res.on('close', () => logVisit(res.writableFinished ? '完成' : '中断'));
+  }
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -1820,7 +1860,8 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && path === '/logout') {
       access.clearCookie(res, 'cml_session');
-      return redirect(res, '/');
+      // 支持 ?next=/visit：退出后直接回到进门页，方便换账号
+      return redirect(res, access.sanitizeNext(url.searchParams.get('next')));
     }
 
     if (req.method === 'GET' && path === '/visit/limit') {

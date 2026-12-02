@@ -265,6 +265,7 @@ h3 { font-size: 17px; margin: 0 0 6px; }
 
 .excerpt { color: #5c5447; font-size: 13px; margin: 6px 0 0; }
 .back { margin: 0 0 12px; font-size: 13px; }
+.back a { display: inline-block; padding: 8px 10px; margin: -8px -10px; }
 .handle { color: var(--muted); font-size: 12px; }
 .resident h1 .handle { font-size: 16px; font-weight: 400; }
 

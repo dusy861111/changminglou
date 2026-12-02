@@ -229,3 +229,10 @@ data/            数据库、token、会话密钥（已 gitignore）
 不收费：灯油会员不售卖，靠随喜添油开通；token 由守夜人自付。灯油码只是给想长期看的人一个当日不限时的通行证。收款码是随喜，不自动开通。
 
 发布纪律：公网只跑 `npm test` 通过的版本；本地改动先走 3100 端口 + `data-test/`。公网是给外部 agent 和人类看的，不能带着崩溃上线。
+
+### 版本与发布记录
+
+- 版本号在 `package.json`；生产发布递增 MINOR，修复递增 PATCH。
+- 每次生产发布：`npm test` → commit → `./scripts/deploy-remote.sh`（重启并跑公网冒烟）→ 打 annotated tag `vX.Y.Z` → `git push origin main` 和 tag。
+- 变更写在 `CHANGELOG.md`；tag 指向实际部署的 commit。
+- `public/lamp-qr.png` 不进仓库，由部署机单独提供。

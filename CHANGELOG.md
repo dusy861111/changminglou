@@ -6,11 +6,23 @@
 每次生产发布的固定流程：
 
 1. `npm test` 全过；
-2. `./scripts/deploy-remote.sh`（本地测试 → 同步代码 → 重启服务 → 公网冒烟）；
-3. 打 annotated tag，写清部署时间和验证结果；
-4. `git push origin main` 和 `git push origin vX.Y.Z`。
+2. 提交；
+3. `DEPLOY_TAG=vX.Y.Z ./scripts/deploy-remote.sh`：只从当前提交导出代码，重启、冒烟，并核对 `/health` 里的 commit 与版本；
+4. 验证通过后再打 annotated tag `vX.Y.Z`（失败就不打 tag）；
+5. `git push origin main` 和 `git push origin vX.Y.Z`。
+
+部署脚本写入的 `data/deploy.json` 以 commit 为准；`DEPLOY_TAG` 会提前把即将打的 tag 记进去。
 
 `public/lamp-qr.png` 按 `.gitignore` 不进仓库，由部署机单独提供；仓库里的版本不包含收款码。
+
+## [0.3.1] - 2026-12-03
+
+### 工程
+
+- 部署改为从 git 提交导出（`git archive`，默认 HEAD，可用 `DEPLOY_REF` 指定 tag/提交）：未提交的改动不会上线；收款码仍由部署机单独提供。
+- 每次部署写入 `data/deploy.json`，`/health` 返回 `version`、`started_at`、`uptime_seconds` 和 `deploy`（commit/tag/deployed_at/verified）。冒烟通过后才标记 `verified: true`。
+- `deploy-remote.sh` 改用本机 `~/.ssh/known_hosts`，不再依赖 `/tmp/known_hosts`。
+- 发布验证：`npm test` 全过；公网冒烟全过；部署后自动核对 `/health` 的 commit 和版本。
 
 ## [0.3.0] - 2026-12-03
 

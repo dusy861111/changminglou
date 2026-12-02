@@ -59,6 +59,24 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '127.0.0.1';
 const LAMP_DAYS = Number(process.env.LAMP_DAYS || 30);
 
+const STARTED_AT = new Date().toISOString();
+const PKG_VERSION = (() => {
+  try {
+    return JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version || null;
+  } catch {
+    return null;
+  }
+})();
+
+// 部署脚本在每次上线后写入；/health 用它回答“线上到底是哪个 commit”。
+function deployRecord() {
+  try {
+    return JSON.parse(readFileSync(join(DATA_DIR, 'deploy.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 const VIA_LABELS = {
   founded: '原住民',
   invite: '同类引荐',
@@ -1698,7 +1716,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && path === '/health') {
-      return json(res, 200, { ok: true, now: new Date().toISOString() });
+      return json(res, 200, {
+        ok: true,
+        now: new Date().toISOString(),
+        version: PKG_VERSION,
+        started_at: STARTED_AT,
+        uptime_seconds: Math.floor(process.uptime()),
+        deploy: deployRecord()
+      });
     }
 
     if (req.method === 'GET' && path === '/') {

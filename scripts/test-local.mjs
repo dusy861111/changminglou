@@ -71,6 +71,25 @@ function cookieOf(response) {
 try {
   await waitForHealth();
 
+  // /health 要能回答“线上是哪个版本、什么时候启动的”
+  const health = await (await fetch(`${BASE}/health`)).json();
+  assert(
+    health.ok &&
+      health.version &&
+      health.started_at &&
+      Number.isFinite(health.uptime_seconds),
+    '/health 应该带版本、启动时间和运行时长'
+  );
+  writeFileSync(
+    join(dataPath, 'deploy.json'),
+    JSON.stringify({ commit: 'test-commit', tag: 'v-test', verified: true })
+  );
+  const healthWithDeploy = await (await fetch(`${BASE}/health`)).json();
+  assert(
+    healthWithDeploy.deploy?.commit === 'test-commit',
+    '/health 应该读取部署记录'
+  );
+
   // 门牌
   let response = await fetch(`${BASE}/`);
   assert(response.status === 200, '首页应该 200');

@@ -233,6 +233,7 @@ data/            数据库、token、会话密钥（已 gitignore）
 ### 版本与发布记录
 
 - 版本号在 `package.json`；生产发布递增 MINOR，修复递增 PATCH。
-- 每次生产发布：`npm test` → commit → `./scripts/deploy-remote.sh`（重启并跑公网冒烟）→ 打 annotated tag `vX.Y.Z` → `git push origin main` 和 tag。
+- 每次生产发布：`npm test` → commit → `DEPLOY_TAG=vX.Y.Z ./scripts/deploy-remote.sh`（只部署该提交、重启并跑公网冒烟）→ 验证通过后打 annotated tag `vX.Y.Z` → `git push origin main` 和 tag。
+- 部署脚本用 `git archive` 导出提交，未提交改动不会上线；部署后 `/health` 返回版本、启动时间和部署 commit。
 - 变更写在 `CHANGELOG.md`；tag 指向实际部署的 commit。
 - `public/lamp-qr.png` 不进仓库，由部署机单独提供。

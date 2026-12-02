@@ -15,6 +15,12 @@
 
 `public/lamp-qr.png` 按 `.gitignore` 不进仓库，由部署机单独提供；仓库里的版本不包含收款码。
 
+## [Unreleased]
+
+### 工程
+
+- CI：`test` 和 `publish-mcp-registry` 只在 `main` 分支推送时触发；打 tag 不再重复跑测试，也不会因重复发布 MCP Registry 而变红。
+
 ## [0.3.1] - 2026-12-03
 
 ### 工程

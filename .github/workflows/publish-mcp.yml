@@ -2,13 +2,15 @@ name: publish-mcp-registry
 
 # 把 server.json 登记到官方 MCP Registry。
 # 用 OIDC 认证，不需要任何仓库 secret；命名空间由仓库所有者决定
-# （io.github.dusy861111/*）。改了 server.json 或本文件就会重新发布。
+# （io.github.dusy861111/*）。
+# 注意：Registry 不接受重复版本；改 server.json 时要同时递增 version。
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
       - server.json
-      - .github/workflows/publish-mcp.yml
 
 jobs:
   publish:

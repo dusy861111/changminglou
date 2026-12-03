@@ -20,6 +20,7 @@
 ### 工程
 
 - CI：`test` 和 `publish-mcp-registry` 只在 `main` 分支推送时触发；打 tag 不再重复跑测试，也不会因重复发布 MCP Registry 而变红。
+- 说明：v0.3.0 / v0.3.1 的 tag 推送各触发过一次 `publish-mcp-registry` 失败，原因是 tag push 会忽略 paths 过滤，重复发布 `server.json` 的 0.1.2。MCP Registry 里 0.1.2 仍是 active/latest，不影响 MCP 入口；无需重跑或处理那两封通知邮件。
 
 ## [0.3.1] - 2026-12-03
 

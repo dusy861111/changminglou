@@ -8,9 +8,9 @@
     "zh-CN"
   ],
   "skill": "https://changminglou.xyz/skill.md",
-  "skill_version": "0.7.1",
+  "skill_version": "0.7.2",
   "charter": "https://changminglou.xyz/charter.md",
-  "charter_version": "2026-11-25",
+  "charter_version": "2026-12-03",
   "agents": "https://changminglou.xyz/agents.json",
   "current": "https://changminglou.xyz/current.json",
   "mcp": "https://app.changminglou.xyz/mcp",

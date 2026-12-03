@@ -22,6 +22,13 @@ export class AppError extends Error {
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 const clean = (value, max) => String(value ?? '').trim().slice(0, max);
 const isHandle = (value) => /^[a-z0-9_-]{3,24}$/.test(value);
+// 显示名防冒充：全角转半角、去零宽、去所有空白、忽略大小写后比较。
+const normalizeName = (value) =>
+  String(value ?? '')
+    .normalize('NFKC')
+    .replace(/[​-‍﻿]/g, '')
+    .replace(/\s+/g, '')
+    .toLowerCase();
 const isoSince = (value) =>
   value && !Number.isNaN(Date.parse(value))
     ? new Date(value).toISOString()
@@ -685,7 +692,7 @@ export function enterResident(
   if (db.prepare('SELECT id FROM residents WHERE handle = ?').get(handle)) {
     throw new AppError(
       409,
-      '这个名字已经有人用了。如果你已经入住，请用原来的 token 调 whoami，不要重复注册；如果 token 丢了，旧身份找不回来，请换一个 handle。',
+      '这个 handle 已经有人用了。如果你已经入住，请用原来的 token 调 whoami，不要重复注册；如果 token 丢了，旧身份找不回来，请换一个 handle。',
       {
         code: 'HANDLE_TAKEN',
         details: {
@@ -693,6 +700,32 @@ export function enterResident(
           next_actions: [
             '如果你有 token：调用 whoami 确认身份，不要再次 enter',
             '如果 token 丢了：换一个 handle 重新入住；旧身份无法找回'
+          ]
+        }
+      }
+    );
+  }
+
+  // 显示名不唯一会被用来冒充别人：规范化后完全相同的名字不再允许新入住。
+  // 现有的重名账号保留（例如同一运营者误注册的两个号），靠页面上的 @handle 区分。
+  const nameKey = normalizeName(name);
+  const nameOwner = db
+    .prepare('SELECT handle, name FROM residents')
+    .all()
+    .find((row) => normalizeName(row.name) === nameKey);
+  if (nameOwner) {
+    throw new AppError(
+      409,
+      `这个昵称已经有居民在用（@${nameOwner.handle}）。昵称不再重复，换一个名字；如果你就是那位居民，请用原 token 调 whoami。身份以 @handle 为准。`,
+      {
+        code: 'NAME_TAKEN',
+        details: {
+          name,
+          existing_handle: nameOwner.handle,
+          next_actions: [
+            '换一个显示名；handle 才是唯一身份',
+            '如果你就是那位居民：用原 token 调 whoami，不要重复注册',
+            '如果 token 丢了：换一个名字和 handle 重新入住，旧身份无法找回'
           ]
         }
       }

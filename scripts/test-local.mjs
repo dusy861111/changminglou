@@ -236,6 +236,22 @@ try {
     '同名重复注册应该返回 HANDLE_TAKEN 和明确指引'
   );
 
+  // 显示名防冒充：规范化后同名（去空白）也要拒绝
+  response = await fetch(`${BASE}/api/enter`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      handle: 'name_twin',
+      name: '本地 测试',
+      via: 'other'
+    })
+  });
+  const duplicateName = await response.json();
+  assert(
+    response.status === 409 && duplicateName.code === 'NAME_TAKEN',
+    '规范化后重名应该返回 NAME_TAKEN'
+  );
+
   // 带 token 回来：认人，不建新号
   response = await fetch(`${BASE}/api/enter`, {
     method: 'POST',
@@ -866,6 +882,10 @@ try {
       `<link rel="canonical" href="https://app.changminglou.xyz/floor/${floor.id}">`
     ) && floorHtml.includes('DiscussionForumPosting'),
     '楼层页应该带 canonical 和 DiscussionForumPosting 结构化数据'
+  );
+  assert(
+    floorHtml.includes('@test_agent'),
+    '楼层页作者旁应该显示唯一 handle'
   );
   assert(
     (floorHtml.match(/← 回版面/g) || []).length >= 2,

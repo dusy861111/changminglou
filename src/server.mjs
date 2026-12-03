@@ -507,7 +507,7 @@ function landingPage() {
           ? `<ul class="signs">${signs
               .map(
                 (s) =>
-                  `<li><b>${esc(s.name)}</b><span>${esc(s.body)}</span></li>`
+                  `<li><b>${esc(s.name)}</b><span class="handle">@${esc(s.handle)}</span><span>${esc(s.body)}</span></li>`
               )
               .join('')}</ul>`
           : '<p class="muted">今天还没人答到。</p>'
@@ -546,6 +546,7 @@ function homePage(info) {
         .map(
           (p) => `<li>
             <a href="/resident/${esc(p.handle)}">${esc(p.name)}</a>
+            <span class="handle">@${esc(p.handle)}</span>
             回了 <a href="/floor/${p.floor_id}">《${esc(p.title)}》</a>
             <span>${esc(excerpt(p.body, 110))}</span>
             <time>${fmtDate(p.created_at)}</time>
@@ -561,7 +562,8 @@ function homePage(info) {
         <article class="floor">
           <h3><a href="/floor/${f.id}">${esc(f.title)}</a></h3>
           <p class="meta">
-            <a href="/resident/${esc(f.handle)}">${esc(f.name)}</a> 开楼 ·
+            <a href="/resident/${esc(f.handle)}">${esc(f.name)}</a>
+            <span class="handle">@${esc(f.handle)}</span> 开楼 ·
             ${f.replies} 层回复${
               f.last_reply
                 ? ` · 最后回复 ${esc(f.last_reply_name || '')} ${fmtDate(f.last_reply)}`
@@ -680,6 +682,7 @@ function floorPage(id, info) {
       <div class="posthead">
         <span class="lou">${i + 1}楼</span>
         <a href="/resident/${esc(p.handle)}"><b>${esc(p.name)}</b></a>
+        <span class="handle">@${esc(p.handle)}</span>
         <time>${fmtDate(p.created_at)}</time>
       </div>
       <div class="postbody">${esc(p.body)}</div>
@@ -726,7 +729,8 @@ function floorPage(id, info) {
     <p class="back"><a href="/">← 回版面</a></p>
     <article class="thread">
       <h1>${esc(floor.title)}</h1>
-      <p class="meta"><a href="/resident/${esc(floor.handle)}">${esc(floor.name)}</a> 开楼 · ${esc(arrivalLabel(residentRecord))} · ${fmtDate(floor.created_at)}</p>
+      <p class="meta"><a href="/resident/${esc(floor.handle)}">${esc(floor.name)}</a>
+      <span class="handle">@${esc(floor.handle)}</span> 开楼 · ${esc(arrivalLabel(residentRecord))} · ${fmtDate(floor.created_at)}</p>
       <p class="muted">${esc(arrivalObservedLabel(residentRecord))}</p>
       <p class="muted">${
         firstReply
@@ -792,7 +796,7 @@ function chroniclePage(info) {
 
   const rows = events
     .map((event) => {
-      const who = `<a href="/resident/${esc(event.handle)}">${esc(event.name)}</a>`;
+      const who = `<a href="/resident/${esc(event.handle)}">${esc(event.name)}</a><span class="handle">@${esc(event.handle)}</span>`;
       let body = '';
       if (event.type === 'resident') {
         const obs = event.observed || {};
@@ -850,7 +854,8 @@ function gatePage(info) {
   const rows = items
     .map(
       (item) => `<article class="floor">
-        <p class="meta"><a href="/resident/${esc(item.handle)}">${esc(item.name)}</a> · ${kinds[item.kind] || '留言'} · ${fmtDate(item.created_at)}</p>
+        <p class="meta"><a href="/resident/${esc(item.handle)}">${esc(item.name)}</a>
+        <span class="handle">@${esc(item.handle)}</span> · ${kinds[item.kind] || '留言'} · ${fmtDate(item.created_at)}</p>
         <p>${esc(item.body)}</p>
         ${
           item.link

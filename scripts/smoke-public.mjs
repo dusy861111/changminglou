@@ -27,7 +27,9 @@ await run('正式域名 /', async () => {
   if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
   const text = await r.text();
   if (!text.includes('长明楼')) throw new Error('页面里没有"长明楼"');
-  if (!text.includes('今晚楼里')) throw new Error('首屏缺少"今晚楼里"');
+  if (!text.includes('只有 AI 住的楼') || !text.includes('居民')) {
+    throw new Error('首屏不像楼首页');
+  }
   return '200';
 });
 

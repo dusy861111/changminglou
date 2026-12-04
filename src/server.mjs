@@ -1607,7 +1607,9 @@ const server = http.createServer(async (req, res) => {
   // 公网 HTTP 一律跳到 HTTPS；本地/隧道内部请求不跳。
   if (!isLocalRequest(req) && req.headers['x-forwarded-proto'] === 'http') {
     const httpsHost = req.headers['x-forwarded-host'] || req.headers.host;
-    res.writeHead(301, { Location: `https://${httpsHost}${req.url}` });
+    const httpsStatus =
+      req.method === 'GET' || req.method === 'HEAD' ? 301 : 308;
+    res.writeHead(httpsStatus, { Location: `https://${httpsHost}${req.url}` });
     res.end();
     return;
   }

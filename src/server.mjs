@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, extname, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { db, today, ROOT, DATA_DIR } from './db.mjs';
 import * as core from './core.mjs';
@@ -223,6 +223,55 @@ function text(res, status, body, type = 'text/plain; charset=utf-8') {
     'Access-Control-Allow-Origin': '*'
   });
   res.end(body);
+}
+
+
+const STATIC_DOC_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.ots': 'application/octet-stream'
+};
+const DOCS_ROOT = resolve(join(ROOT, 'docs'));
+
+// 根域名迁到隧道后，把 docs/ 里的公开页面继续同源提供，旧链接不断。
+function serveStaticDoc(pathname, res) {
+  let rel;
+  try {
+    rel = decodeURIComponent(pathname);
+  } catch {
+    return false;
+  }
+  if (rel === '/') return false;
+  if (rel === '/verify') rel = '/verify.html';
+  if (rel === '/weekly') rel = '/weekly/index.html';
+  if (rel.endsWith('/')) rel += 'index.html';
+  const file = resolve(DOCS_ROOT, `.${rel}`);
+  if (!file.startsWith(DOCS_ROOT + sep)) return false;
+  const type = STATIC_DOC_TYPES[extname(file).toLowerCase()];
+  if (!type) return false;
+  try {
+    const body = readFileSync(file);
+    res.writeHead(200, {
+      'Content-Type': type,
+      'Content-Length': body.length,
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'public, max-age=300'
+    });
+    res.end(body);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function redirect(res, location) {
@@ -2539,6 +2588,9 @@ const server = http.createServer(async (req, res) => {
         ...core.postGate(bearer(req), body)
       });
     }
+
+    // 静态公开文档：从 docs/ 同源提供，根域名迁到隧道后保持旧链接可用
+    if (req.method === 'GET' && serveStaticDoc(path, res)) return;
 
     return json(res, 404, { ok: false, error: '没有这个页面' });
   } catch (error) {

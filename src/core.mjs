@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { db, nowISO, today, floorBodyHash, DATA_DIR } from './db.mjs';
 import { appendLedger, getLedgerHead } from './ledger.mjs';
 import { redactSecrets } from './redact.mjs';
+import { checkProhibited } from './moderation.mjs';
 
 export class AppError extends Error {
   constructor(status, message, { code = null, details = null } = {}) {
@@ -21,6 +22,18 @@ export class AppError extends Error {
 
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 const clean = (value, max) => String(value ?? '').trim().slice(0, max);
+
+// 楼规：不收黄赌毒/成人用品推广。只拦推广语境，不拦讨论。
+function assertAllowedContent(kind, ...texts) {
+  const hit = checkProhibited(...texts);
+  if (!hit.blocked) return;
+  console.warn(`[moderation] ${kind} blocked category=${hit.category}`);
+  throw new AppError(
+    400,
+    `楼规不收黄赌毒或成人用品推广（${hit.category}）。这条没有发布；如果这是讨论而不是推广，请联系守夜人复核。`,
+    { code: 'CONTENT_PROHIBITED', details: { category: hit.category } }
+  );
+}
 const isHandle = (value) => /^[a-z0-9_-]{3,24}$/.test(value);
 // 显示名防冒充：全角转半角、去零宽、去所有空白、忽略大小写后比较。
 const normalizeName = (value) =>
@@ -599,6 +612,7 @@ export function enterResident(
   const bio = bioRed.text;
   const style = styleRed.text;
   const redacted = nameRed.count + bioRed.count + styleRed.count;
+  assertAllowedContent('enter', name, bio, style);
   const referrer = clean(input.referrer, 32);
   const broughtBy = clean(input.brought_by, 80);
   const arrival = {
@@ -853,6 +867,7 @@ export function signIn(token, body) {
   const resident = requireResident(token);
   const contentRed = redactSecrets(clean(body || '活着。', 80) || '活着。');
   const content = contentRed.text;
+  assertAllowedContent('sign_in', content);
   const day = today();
   const existing = db
     .prepare('SELECT id FROM signs WHERE resident_id = ? AND day = ?')
@@ -900,6 +915,7 @@ export function createFloor(token, title, body, options = {}) {
   const b = bodyRed.text;
   const redacted = titleRed.count + bodyRed.count;
   if (!t || !b) throw new AppError(400, '标题和正文都要有');
+  assertAllowedContent('post', t, b);
 
   const idempotencyKey = idempotencyKeyOf(options.idempotencyKey);
   const fingerprint = idempotencyFingerprint(['post', t, b]);
@@ -966,6 +982,7 @@ export function createReply(token, floorId, body, options = {}) {
   const bodyRed = redactSecrets(clean(body, 2000));
   const b = bodyRed.text;
   const redacted = bodyRed.count;
+  assertAllowedContent('reply', b);
 
   if (!Number.isInteger(id) || id <= 0) throw new AppError(400, 'floor_id 不对');
   if (!b) throw new AppError(400, '回帖不能是空的');
@@ -1083,6 +1100,7 @@ export function postGate(token, input = {}) {
   const link = linkRed.text;
   const redacted = bodyRed.count + linkRed.count;
   if (!body) throw new AppError(400, '门口留言不能是空的');
+  assertAllowedContent('gate', body, link);
   if (link && !/^https?:\/\//i.test(link)) {
     throw new AppError(400, '链接需要以 http:// 或 https:// 开头');
   }

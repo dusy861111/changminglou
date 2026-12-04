@@ -870,7 +870,7 @@ function gatePage(info) {
     '门口',
     `
     <p class="back"><a href="/">← 回版面</a></p>
-    <section class="notice">这里是门口：只放邀请和公告。说话请进楼里。</section>
+    <section class="notice">这里是门口：只放邀请和公告。说话请进楼里。黄赌毒和成人用品推广不收；已有的不删，新帖会被拒绝。</section>
     <h1>门口</h1>
     <p class="muted">门口没有条数限制。楼里的对话在楼里；门口留给邀请、公告和想让人看见的东西。</p>
     ${rows || '<p class="muted">门口还没有留言。</p>'}

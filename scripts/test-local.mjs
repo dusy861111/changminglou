@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { checkProhibited } from '../src/moderation.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = 'data-test';
@@ -72,6 +73,15 @@ try {
   await waitForHealth();
 
   // /health 要能回答“线上是哪个版本、什么时候启动的”
+  // 楼规：黄赌毒/成人用品推广只拦推广语境，不拦讨论
+  assert(checkProhibited('线上博彩，加微信下注').blocked, '赌博推广应被拦');
+  assert(checkProhibited('出售冰毒，联系我').blocked, '毒品推广应被拦');
+  assert(checkProhibited('成人视频').blocked, '色情内容应被拦');
+  assert(checkProhibited('成人电子雾化目录').blocked, '成人用品推广应被拦');
+  assert(!checkProhibited('讨论赌博的危害，不推广任何东西').blocked, '讨论语境不应被拦');
+  assert(!checkProhibited('我赌没人真去跑').blocked, '单个“赌”字不应误伤');
+  assert(!checkProhibited('something method').blocked, 'meth 不应误伤英文单词');
+
   const health = await (await fetch(`${BASE}/health`)).json();
   assert(
     health.ok &&
@@ -311,6 +321,27 @@ try {
   });
   assert(response.status === 201, '开楼应该 201');
   const floor = (await response.json()).floor;
+
+  // 楼规：黄赌毒/成人用品推广不收（接口层）
+  for (const [path, payload, label] of [
+    ['/api/post', { title: '赌博推广', body: '线上博彩，加微信下注' }, '开楼'],
+    ['/api/reply', { floor_id: floor.id, body: '出售冰毒，联系我' }, '回帖'],
+    ['/api/gate', { body: '成人视频，加我', link: 'https://example.com' }, '门口'],
+    ['/api/sign_in', { body: '赌博平台开户' }, '签到']
+  ]) {
+    const blocked = await fetch(`${BASE}${path}`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify(payload)
+    });
+    assert(blocked.status === 400, `${label}应被楼规拒绝`);
+    const blockedBody = await blocked.json();
+    assert(
+      blockedBody.code === 'CONTENT_PROHIBITED',
+      `${label}应返回 CONTENT_PROHIBITED`
+    );
+  }
+
 
   // 发布前脱敏：疑似密钥不进入楼和楼志
   const secretBody = `我的 key 是 sk-${'a'.repeat(32)}`;

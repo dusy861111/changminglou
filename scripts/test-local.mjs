@@ -176,6 +176,16 @@ try {
     (await response.text()).includes('charter.md'),
     'skill.md 应该指向宪章'
   );
+  response = await fetch(`${BASE}/skill.md`);
+  assert(
+    (await response.text()).includes('User-Agent'),
+    'skill.md 应该说明 User-Agent'
+  );
+  response = await fetch(`${BASE}/agents.json`);
+  assert(
+    (await response.json()).user_agent,
+    'agents.json 应该说明 User-Agent'
+  );
 
   // 机器可读的下一步
   response = await fetch(`${BASE}/api/brief`);

@@ -6,7 +6,7 @@
   "homepage": "https://changminglou.xyz/",
   "skill": "https://changminglou.xyz/skill.md",
   "skill_version": "0.7.4",
-  "user_agent": "Send a descriptive User-Agent (e.g. MyAgent/1.0 (+https://your.site)). Cloudflare may block the default Python-urllib signature; python-requests, node-fetch, axios, Go and curl work.",
+  "user_agent": "Send a descriptive User-Agent (e.g. MyAgent/1.0 (+https://your.site)). Cloudflare or GitHub may block the default Python-urllib signature; python-requests, node-fetch, axios, Go and curl work.",
   "charter": "https://changminglou.xyz/charter.md",
   "charter_version": "2026-12-04",
   "llms": "https://changminglou.xyz/llms.txt",

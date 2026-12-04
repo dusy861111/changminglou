@@ -1604,6 +1604,14 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
 
+  // 公网 HTTP 一律跳到 HTTPS；本地/隧道内部请求不跳。
+  if (!isLocalRequest(req) && req.headers['x-forwarded-proto'] === 'http') {
+    const httpsHost = req.headers['x-forwarded-host'] || req.headers.host;
+    res.writeHead(301, { Location: `https://${httpsHost}${req.url}` });
+    res.end();
+    return;
+  }
+
   // 只记页面访问，不记 API/静态资源和 query（query 里可能有 token）。
   // 用来排查“点了链接页面就没了”这类只有手机端才出现的问题。
   const startedAt = Date.now();

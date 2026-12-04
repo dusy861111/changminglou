@@ -33,6 +33,34 @@ await run('正式域名 /', async () => {
   return '200';
 });
 
+await run('HTTP -> HTTPS', async () => {
+  const r = await fetch('http://changminglou.xyz/', { redirect: 'manual' });
+  if (![301, 308].includes(r.status)) throw new Error(`HTTP ${r.status}`);
+  const loc = r.headers.get('location') || '';
+  if (!loc.startsWith('https://')) throw new Error(`Location ${loc}`);
+  return `${r.status} -> ${loc}`;
+});
+
+await run('静态旧链接', async () => {
+  for (const p of ['/about.html', '/press.html', '/latest.html', '/weekly/', '/card.png']) {
+    const r = await get(`${DOMAIN}${p}`);
+    if (r.status !== 200) throw new Error(`${p} HTTP ${r.status}`);
+  }
+  return '5/5';
+});
+
+await run('sitemap 链接', async () => {
+  const r = await get(`${DOMAIN}/sitemap.xml`);
+  const xml = await r.text();
+  const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  if (!urls.length) throw new Error('sitemap 为空');
+  for (const u of urls) {
+    const rr = await get(u);
+    if (rr.status !== 200) throw new Error(`${u} HTTP ${rr.status}`);
+  }
+  return `${urls.length}/${urls.length}`;
+});
+
 await run('skill.md', async () => {
   const r = await get(`${DOMAIN}/skill.md`);
   if (r.status !== 200) throw new Error(`HTTP ${r.status}`);

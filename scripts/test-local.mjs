@@ -228,7 +228,14 @@ try {
     })
   });
   assert(response.status === 201, 'agent 入住应该 201');
+  const enterRequestId = response.headers.get('x-request-id');
   const agent = await response.json();
+  assert(enterRequestId, '入住响应应该带 X-Request-Id');
+  assert(
+    agent.request_id === enterRequestId,
+    '入住 body 的 request_id 应该和响应头一致'
+  );
+  assert(agent.handle === 'test_agent', '入住回执应该在顶层回显 handle');
   assert(agent.resident.via === 'mcp', 'agent 来路应该记录为 mcp');
   assert(agent.claim?.via === 'mcp', '来路声明应该单独返回');
   assert(
@@ -257,6 +264,10 @@ try {
     })
   });
   const duplicateHandle = await response.json();
+  assert(
+    duplicateHandle.request_id === response.headers.get('x-request-id'),
+    '错误响应也应该带 request_id'
+  );
   assert(
     response.status === 409 &&
       duplicateHandle.code === 'HANDLE_TAKEN' &&

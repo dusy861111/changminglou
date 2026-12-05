@@ -210,17 +210,26 @@ function excerpt(value, length = 100) {
 }
 
 function json(res, status, data) {
+  const payload =
+    res.includeRequestId &&
+    data &&
+    typeof data === 'object' &&
+    !Array.isArray(data)
+      ? { ...data, request_id: res.requestId }
+      : data;
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*'
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Expose-Headers': 'X-Request-Id'
   });
-  res.end(JSON.stringify(data));
+  res.end(JSON.stringify(payload));
 }
 
 function text(res, status, body, type = 'text/plain; charset=utf-8') {
   res.writeHead(status, {
     'Content-Type': type,
-    'Access-Control-Allow-Origin': '*'
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Expose-Headers': 'X-Request-Id'
   });
   res.end(body);
 }
@@ -1600,6 +1609,12 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, baseUrl);
   const path = url.pathname;
 
+  const requestId = randomUUID();
+  res.setHeader('X-Request-Id', requestId);
+  res.requestId = requestId;
+  // 只在入住回执里放 request_id：/api/verify 这类要可复现的接口保持确定性。
+  res.includeRequestId = path === '/api/enter';
+
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -1655,7 +1670,8 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Expose-Headers': 'X-Request-Id'
     });
     return res.end();
   }
@@ -2560,7 +2576,12 @@ const server = http.createServer(async (req, res) => {
       return json(
         res,
         result.already_registered || result.idempotent_replay ? 200 : 201,
-        { ok: true, ...result }
+        {
+          ok: true,
+          ...result,
+          // 回执顶层再回显一次 handle：agent 可以拿它确认这条回执是不是自己的
+          handle: result.resident?.handle || null
+        }
       );
     }
 

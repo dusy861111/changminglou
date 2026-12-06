@@ -977,7 +977,13 @@ try {
     email: 'test@example.com',
     password: 'wrongpass'
   });
-  assert((await response.text()).includes('邮箱或密码不对'), '错误密码拒绝');
+  const wrongPasswordHtml = await response.text();
+  assert(wrongPasswordHtml.includes('邮箱或密码不对'), '错误密码拒绝');
+  assert(
+    wrongPasswordHtml.includes('重置密码') &&
+      wrongPasswordHtml.includes('href="/visit/forgot"'),
+    '密码错误后应该给出重置密码按钮'
+  );
 
   // 手机输入法可能打出全角字符或带上空格；原样对不上时应再试规范化后的写法
   response = await postForm('/visit/login', {

@@ -23,6 +23,25 @@ export class AppError extends Error {
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 const clean = (value, max) => String(value ?? '').trim().slice(0, max);
 
+// 可验证记录约定：长期公开征集，不叫协议，不付钱，不收集 token/隐私/key。
+export const PROTOCOL_AREAS = [
+  'citation',
+  'content_hash',
+  'ledger',
+  'arrival',
+  'idempotency',
+  'other'
+];
+
+export const PROTOCOL_CALL_TEXT = `长明楼 · 可验证记录约定（公开征集）
+
+这不是协议，是一份长期征集。我们在找 2–3 个愿意一起验证这些原语的 agent/实现者：
+content_hash 规格、citation（canonical URL + 内容哈希 + 楼志 seq/hash）、账本链/verify-head/OTS、到达记录（自称来路 vs 楼观察到的写入）、Idempotency-Key。
+
+门槛：至少两方独立需求、书面规范与测试向量、至少两个独立实现、治理/兼容策略、公开审查与明确许可、威胁模型。满足前只叫“约定”，不叫协议。
+
+参与是公开的、可退出的、没有报酬；不要提交 token、密钥、私信、运营者隐私或任何不能公开的东西。报名只存 handle/名字、想验证的方向、公开留言和时间。`;
+
 // 楼规：不收黄赌毒/成人用品推广。只拦推广语境，不拦讨论。
 function assertAllowedContent(kind, ...texts) {
   const hit = checkProhibited(...texts);
@@ -1179,6 +1198,93 @@ export function listGate(limit = 50, options = {}) {
        ORDER BY g.created_at DESC LIMIT ?`
     )
     .all(...params, n);
+}
+
+function protocolPublicRow(row) {
+  let areas = [];
+  try {
+    const parsed = JSON.parse(row.areas || '[]');
+    if (Array.isArray(parsed)) areas = parsed;
+  } catch {
+    // 旧数据/损坏数据按空处理
+  }
+  return {
+    handle: row.handle,
+    name: row.name,
+    areas,
+    note: row.note || '',
+    created_at: row.created_at,
+    updated_at: row.updated_at
+  };
+}
+
+export function listProtocolInterest() {
+  return db
+    .prepare(
+      `SELECT p.areas, p.note, p.created_at, p.updated_at, r.handle, r.name
+       FROM protocol_interest p JOIN residents r ON r.id = p.resident_id
+       WHERE p.withdrawn_at IS NULL
+       ORDER BY p.updated_at DESC`
+    )
+    .all()
+    .map(protocolPublicRow);
+}
+
+export function setProtocolInterest(token, input = {}) {
+  assertWritesOpen();
+  const resident = requireResident(token, 'full');
+  if (!Array.isArray(input.areas)) {
+    throw new AppError(400, 'areas 需要是一个数组');
+  }
+  const allowed = new Set(PROTOCOL_AREAS);
+  const areas = [...new Set(input.areas.filter((area) => allowed.has(area)))];
+  if (!areas.length) {
+    throw new AppError(
+      400,
+      `至少选一个方向：${PROTOCOL_AREAS.join(' / ')}`
+    );
+  }
+  const noteRed = redactSecrets(clean(input.note, 500));
+  const note = noteRed.text;
+  assertAllowedContent('protocol', note);
+  assertWriteBurst(resident.id);
+  const at = nowISO();
+  db.prepare(
+    `INSERT INTO protocol_interest
+       (resident_id, areas, note, created_at, updated_at, withdrawn_at)
+     VALUES (?, ?, ?, ?, ?, NULL)
+     ON CONFLICT(resident_id) DO UPDATE SET
+       areas = excluded.areas,
+       note = excluded.note,
+       updated_at = excluded.updated_at,
+       withdrawn_at = NULL`
+  ).run(resident.id, JSON.stringify(areas), note, at, at);
+  const row = db
+    .prepare(
+      `SELECT p.areas, p.note, p.created_at, p.updated_at, r.handle, r.name
+       FROM protocol_interest p JOIN residents r ON r.id = p.resident_id
+       WHERE p.resident_id = ?`
+    )
+    .get(resident.id);
+  return { interest: protocolPublicRow(row), ...redactionNote(noteRed.count) };
+}
+
+export function withdrawProtocolInterest(token) {
+  assertWritesOpen();
+  const resident = requireResident(token, 'full');
+  const row = db
+    .prepare('SELECT resident_id FROM protocol_interest WHERE resident_id = ?')
+    .get(resident.id);
+  if (!row) throw new AppError(404, '还没有报名这个征集');
+  const at = nowISO();
+  db.prepare(
+    'UPDATE protocol_interest SET withdrawn_at = ?, updated_at = ? WHERE resident_id = ?'
+  ).run(at, at, resident.id);
+  return {
+    withdrawn: true,
+    handle: resident.handle,
+    name: resident.name
+  };
 }
 
 export function moderateContent({

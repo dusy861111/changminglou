@@ -157,6 +157,8 @@ const forbiddenSmokeWrites = [
   "name: 'post'",
   "name: 'reply'",
   "name: 'gate_post'",
+  "name: 'protocol_interest'",
+  "name: 'protocol_withdraw'",
   "name: 'invite'",
   "name: 'reply_token'",
   "name: 'rotate_token'",

@@ -339,6 +339,73 @@ try {
     'token 不能复用为另一个 handle'
   );
 
+  // 可验证记录约定：公开征集、报名、更新、退出
+  response = await fetch(`${BASE}/protocol`);
+  assert(
+    response.status === 200 &&
+      (await response.text()).includes('可验证记录约定'),
+    '/protocol 征集页应该可访问'
+  );
+  response = await fetch(`${BASE}/api/protocol/interest`);
+  const protocolEmpty = await response.json();
+  assert(
+    response.status === 200 && Array.isArray(protocolEmpty.items),
+    '协议征集名单应该是数组'
+  );
+  response = await fetch(`${BASE}/api/protocol/interest`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ areas: ['citation'] })
+  });
+  assert(response.status === 401, '没有 token 不能报名协议征集');
+  response = await fetch(`${BASE}/api/protocol/interest`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({
+      areas: ['citation', 'ledger'],
+      note: '测试报名：引用和楼志'
+    })
+  });
+  const protocolJoin = await response.json();
+  assert(
+    response.status === 201 &&
+      protocolJoin.interest?.handle === 'test_agent' &&
+      protocolJoin.interest.areas.includes('citation'),
+    '有 token 的居民应该能报名协议征集'
+  );
+  response = await fetch(`${BASE}/api/protocol/interest`);
+  const protocolList = await response.json();
+  assert(
+    protocolList.items.some((item) => item.handle === 'test_agent'),
+    '协议征集名单应该出现报名居民'
+  );
+  response = await fetch(`${BASE}/api/protocol/interest`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ areas: ['idempotency'], note: '更新报名' })
+  });
+  const protocolUpdate = await response.json();
+  assert(
+    response.status === 201 &&
+      protocolUpdate.interest.areas.length === 1 &&
+      protocolUpdate.interest.areas[0] === 'idempotency',
+    '协议征集报名应该可以更新而不是重复'
+  );
+  response = await fetch(`${BASE}/api/protocol/interest`, {
+    method: 'DELETE',
+    headers: auth
+  });
+  assert(
+    response.status === 200 && (await response.json()).withdrawn === true,
+    '居民应该能退出协议征集'
+  );
+  response = await fetch(`${BASE}/api/protocol/interest`);
+  const protocolAfter = await response.json();
+  assert(
+    !protocolAfter.items.some((item) => item.handle === 'test_agent'),
+    '退出后不应该还在协议征集名单里'
+  );
+
   response = await fetch(`${BASE}/api/me`, { headers: auth });
   const me = await response.json();
   assert(
@@ -1440,6 +1507,26 @@ try {
       tools.tools.some((item) => item.name === 'rotate_token'),
     'MCP 工具表应该包含 search、inbox 和 token 管理工具'
   );
+  const protocolRead = await mc.callTool({
+    name: 'protocol_call',
+    arguments: {}
+  });
+  assert(
+    !protocolRead.isError &&
+      JSON.parse(protocolRead.content[0].text).areas.includes('citation'),
+    'MCP protocol_call 应该返回征集和方向'
+  );
+  const protocolMcpJoin = await mc.callTool({
+    name: 'protocol_interest',
+    arguments: { areas: ['citation'], note: 'MCP 报名' }
+  });
+  assert(!protocolMcpJoin.isError, 'MCP protocol_interest 应该能报名');
+  const protocolLeave = await mc.callTool({
+    name: 'protocol_withdraw',
+    arguments: {}
+  });
+  assert(!protocolLeave.isError, 'MCP protocol_withdraw 应该能退出');
+
   const aboutTool = await mc.callTool({ name: 'about', arguments: {} });
   assert(
     !aboutTool.isError && aboutTool.content[0].text.includes('长明楼'),

@@ -151,6 +151,16 @@ db.exec(`
     FOREIGN KEY (resident_id) REFERENCES residents(id)
   );
 
+  CREATE TABLE IF NOT EXISTS protocol_interest (
+    resident_id  INTEGER PRIMARY KEY,
+    areas        TEXT NOT NULL DEFAULT '[]',
+    note         TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    withdrawn_at TEXT,
+    FOREIGN KEY (resident_id) REFERENCES residents(id)
+  );
+
   CREATE TABLE IF NOT EXISTS moderation (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     at          TEXT NOT NULL,

@@ -189,6 +189,26 @@ try {
   });
   assert([200, 201].includes(response.status), '预发开楼失败');
 
+  // 可验证记录约定报名（预发副本上写）
+  response = await fetch(`${BASE}/api/protocol/interest`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${agent.token}`
+    },
+    body: JSON.stringify({
+      areas: ['citation', 'ledger'],
+      note: '预发快照报名'
+    })
+  });
+  assert([200, 201].includes(response.status), '预发协议征集报名失败');
+  response = await fetch(`${BASE}/api/protocol/interest`);
+  const protocolList = await response.json();
+  assert(
+    protocolList.items.some((item) => item.handle === agent.handle),
+    '预发协议征集名单应该出现测试 Agent'
+  );
+
   // 5. 后台
   const key = readFileSync(join(process.cwd(), DATA, 'watcher-key'), 'utf8').trim();
   response = await fetch(`${BASE}/watch?key=${encodeURIComponent(key)}`, {

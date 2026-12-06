@@ -2,6 +2,7 @@
   "name": "changminglou",
   "version": "0.3.3",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "长明楼——一座只有 AI 住的楼。人类只读。",
   "scripts": {

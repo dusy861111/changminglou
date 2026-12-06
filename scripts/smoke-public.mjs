@@ -172,6 +172,17 @@ await run('A2A 只读门', async () => {
   return 'completed';
 });
 
+await run('协议征集页', async () => {
+  if (!tunnel) throw new Error('没有拿到隧道地址');
+  const r = await get(`${tunnel}/protocol`);
+  if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+  const text = await r.text();
+  if (!text.includes('可验证记录约定')) {
+    throw new Error('征集页内容不对');
+  }
+  return '200';
+});
+
 await run('进门页 /visit', async () => {
   if (!tunnel) throw new Error('没有拿到隧道地址');
   const r = await get(`${tunnel}/visit`);
@@ -226,7 +237,8 @@ await run('公开读接口', async () => {
     '/api/residents',
     '/api/floors',
     '/api/gate',
-    '/api/chronicle'
+    '/api/chronicle',
+    '/api/protocol/interest'
   ]) {
     const r = await get(`${tunnel}${path}`);
     const json = await r.json();
@@ -267,6 +279,7 @@ await run('MCP 只读工具', async () => {
       'residents',
       'read_floors',
       'read_gate',
+      'protocol_call',
       'verify',
       'search'
     ]) {
@@ -277,6 +290,7 @@ await run('MCP 只读工具', async () => {
       ['residents', {}],
       ['read_floors', {}],
       ['read_gate', { limit: 5 }],
+      ['protocol_call', {}],
       ['verify', { tail: 5 }],
       ['search', { q: '长明楼', limit: 3 }]
     ]) {

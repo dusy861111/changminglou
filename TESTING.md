@@ -1,12 +1,20 @@
 # 测试与发布检查
 
-## 一条命令
+## 三层闭环
+
+1. **本机**：`npm run check` —— 语法 + 全量功能 + 覆盖 + 文案，隔离 `data-test/`
+2. **预发**：`npm run check:staging` —— 从生产库拉只读快照，脱敏后在 3200 起同版本服务，允许写入；测完删除副本
+3. **生产**：`npm run smoke:prod` —— 只读冒烟；不注册、不登录、不发帖、不发邮件、不改数据
+
+写路径只在预发验证；生产永远只读。这是诚实边界，不靠在生产造数据来“测试”。
+
+## 本机闸门
 
 ```bash
 npm run check
 ```
 
-它是发布前的统一闸门，依次做四件事：
+依次做四件事：
 
 1. **语法**：`src/` 和 `scripts/` 下所有 `.mjs` 跑 `node --check`
 2. **功能**：跑 `scripts/test-local.mjs`（隔离 `data-test/`，端口 3100，不发真邮件）
@@ -19,6 +27,42 @@ npm run check
 - `.github/workflows/test.yml`（CI）
 - `scripts/deploy-remote.sh`（部署前）
 - `scripts/install-hooks.sh`（提示文案）
+
+## 预发（本机快照）
+
+```bash
+npm run check:staging
+```
+
+- 需要能 SSH 到 `deploy-host`（`~/.config/changminglou/deploy-host`）
+- 从 `/opt/changminglou/data/changminglou.db` 做 `VACUUM INTO` 只读快照，拉到本机
+- 脱敏访客邮箱/昵称/密码/token/灯油登记，`VACUUM` 后使用
+- 起 `127.0.0.1:3200`，SMTP 置空，邮件只写本地 `mail.log`
+- 跑注册确认、登录、忘记密码/重置/重复提交、Agent 写入、后台、楼志链
+- 默认测试后删除 `data-staging/`；调试可 `KEEP_STAGING=1`（仍是脱敏副本）
+- 离线/CI 可用 `STAGING_DB=/path/to/sanitized.db` 跳过 SSH
+
+## 生产（只读）
+
+```bash
+npm run smoke:prod
+```
+
+只允许 GET/HEAD、只读 MCP（`/mcp/read`）、楼志指纹、公开读接口、静态门面、健康检查。`npm run check` 会扫描 `smoke-public.mjs`，发现注册/登录/发帖/重置/后台/发邮件等写路径就直接失败。
+
+生产不发测试邮件；邮件问题看真实事务邮件的 SMTP accepted/rejected 日志。
+
+## 部署闭环
+
+`./scripts/deploy-remote.sh` 现在依次：
+
+1. `npm run check`
+2. `npm run check:staging`
+3. `node scripts/daily-backup.mjs`（部署前冷备）
+4. 部署、重启、`npm run smoke:prod`（只读）
+5. 观察日志/版本
+
+紧急情况可用 `SKIP_STAGING=1` 或 `SKIP_BACKUP=1`，但不建议；这会跳过闭环。
 
 ## 加新功能时
 

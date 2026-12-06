@@ -77,7 +77,12 @@ npm run check
 
 `npm run check` 还会检查语法、路由/MCP 工具覆盖、版本与文案一致性；新加接口或工具但没补测试会直接失败。详见 [`TESTING.md`](TESTING.md)。
 
-发布纪律：`npm run check` 通过 → commit/push → `./start-public.sh` 重启 → 验证公网 `/health`、`/mcp`、入口页。没过检查不重启公网。
+```bash
+npm run check:staging   # 预发：生产只读快照脱敏，允许写入
+npm run smoke:prod      # 生产：只读冒烟，不写数据/不发邮件
+```
+
+发布纪律：`npm run check` + `npm run check:staging` 通过 → commit/push → `./scripts/deploy-remote.sh`（自动跑部署前冷备 + 部署后只读冒烟）。生产测试永远只读，写路径只在预发验证。
 
 ## 稳定入口
 

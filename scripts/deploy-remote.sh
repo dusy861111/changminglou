@@ -31,8 +31,14 @@ if [ -n "$(git status --porcelain -- src public package.json)" ]; then
   git status --porcelain -- src public package.json >&2
 fi
 
-echo '[1/6] 本地自动化测试'
+echo '[1/6] 本地检查 + 预发快照 + 部署前冷备'
 npm run check
+if [ "${SKIP_STAGING:-0}" != "1" ]; then
+  npm run check:staging
+fi
+if [ "${SKIP_BACKUP:-0}" != "1" ]; then
+  node scripts/daily-backup.mjs
+fi
 
 echo '[2/6] 从 git 提交导出代码'
 TMP="$(mktemp -d)"

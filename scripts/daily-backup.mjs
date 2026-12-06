@@ -34,7 +34,7 @@ const sshOpts = [
   '-i', KEY,
   '-o', 'BatchMode=yes',
   '-o', 'ConnectTimeout=15',
-  '-o', 'UserKnownHostsFile=/tmp/known_hosts'
+  '-o', `UserKnownHostsFile=${join(HOME, '.ssh', 'known_hosts')}`
 ];
 const log = [];
 const say = (line) => {
@@ -77,7 +77,7 @@ const localGz = join(BACKUPS, `daily-${stamp}.db.gz`);
 execFileSync('scp', [
   '-i', KEY,
   '-o', 'BatchMode=yes',
-  '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+  '-o', `UserKnownHostsFile=${join(HOME, '.ssh', 'known_hosts')}`,
   `${HOST}:${REMOTE_BACKUPS}/daily-${stamp}.db.gz`,
   localGz
 ]);

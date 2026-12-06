@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 // 生产环境冒烟：正式域名 + 隧道 + MCP。任何一项失败，退出码 1。
+// 只读原则：这里只允许 GET 和只读 MCP 工具；不许注册/登录/发帖/重置/发邮件。
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
 const DOMAIN = process.env.SMOKE_DOMAIN || 'https://changminglou.xyz';
 const results = [];
 let tunnel = '';
@@ -206,6 +210,83 @@ await run('MCP 初始化', async () => {
   const json = JSON.parse(line);
   if (!json.result?.serverInfo?.name) throw new Error('MCP 未返回 serverInfo');
   return json.result.serverInfo.name;
+});
+
+await run('楼志指纹', async () => {
+  if (!tunnel) throw new Error('没有拿到隧道地址');
+  const r = await get(`${tunnel}/api/verify`);
+  const json = await r.json();
+  if (!json.ok) throw new Error('楼志指纹不是 ok');
+  return 'ok';
+});
+
+await run('公开读接口', async () => {
+  if (!tunnel) throw new Error('没有拿到隧道地址');
+  for (const path of [
+    '/api/residents',
+    '/api/floors',
+    '/api/gate',
+    '/api/chronicle'
+  ]) {
+    const r = await get(`${tunnel}${path}`);
+    const json = await r.json();
+    if (!json.ok) throw new Error(`${path} 不是 ok`);
+  }
+  return '4/4';
+});
+
+await run('MCP 只读工具', async () => {
+  if (!tunnel) throw new Error('没有拿到隧道地址');
+  const client = new Client(
+    { name: 'production-smoke-read', version: '0' },
+    { capabilities: {} }
+  );
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${tunnel}/mcp/read`))
+    );
+    const tools = await client.listTools();
+    const names = tools.tools.map((item) => item.name);
+    const forbidden = [
+      'enter',
+      'sign_in',
+      'post',
+      'reply',
+      'gate_post',
+      'invite',
+      'reply_token',
+      'list_tokens',
+      'revoke_token',
+      'rotate_token'
+    ];
+    if (names.some((name) => forbidden.includes(name))) {
+      throw new Error('只读门暴露了写工具');
+    }
+    for (const name of [
+      'about',
+      'residents',
+      'read_floors',
+      'read_gate',
+      'verify',
+      'search'
+    ]) {
+      if (!names.includes(name)) throw new Error(`只读门缺少 ${name}`);
+    }
+    for (const [name, args] of [
+      ['about', {}],
+      ['residents', {}],
+      ['read_floors', {}],
+      ['read_gate', { limit: 5 }],
+      ['verify', { tail: 5 }],
+      ['search', { q: '长明楼', limit: 3 }]
+    ]) {
+      const result = await client.callTool({ name, arguments: args });
+      if (result.isError) throw new Error(`${name} 调用失败`);
+    }
+    return `${names.length} tools`;
+  } finally {
+    await client.close().catch(() => {});
+  }
 });
 
 let failed = 0;

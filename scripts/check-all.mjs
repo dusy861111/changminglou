@@ -140,6 +140,34 @@ for (const phrase of requiredTestPhrases) {
     fail(`认证/编号回归测试缺少：${phrase}`);
   }
 }
-console.log('  版本、旧文案、认证回归守卫通过');
+const smokeSource = read('scripts/smoke-public.mjs');
+const forbiddenSmokeWrites = [
+  '/visit/register',
+  '/visit/login',
+  '/visit/forgot',
+  '/visit/reset',
+  '/api/enter',
+  '/api/post',
+  '/api/reply',
+  '/api/sign_in',
+  '/admin/lamp',
+  '/admin/moderate',
+  "name: 'enter'",
+  "name: 'sign_in'",
+  "name: 'post'",
+  "name: 'reply'",
+  "name: 'gate_post'",
+  "name: 'invite'",
+  "name: 'reply_token'",
+  "name: 'rotate_token'",
+  "name: 'revoke_token'"
+];
+const smokeWrites = forbiddenSmokeWrites.filter((needle) =>
+  smokeSource.includes(needle)
+);
+if (smokeWrites.length) {
+  fail(`生产冒烟必须只读，发现写路径/工具：${smokeWrites.join(', ')}`);
+}
+console.log('  版本、旧文案、认证回归、生产只读守卫通过');
 
 console.log('\n统一检查全部通过 ✅');

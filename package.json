@@ -11,7 +11,9 @@
     "weekly": "node scripts/weekly.mjs",
     "backup": "node scripts/daily-backup.mjs",
     "test": "node scripts/test-local.mjs",
-    "check": "node scripts/check-all.mjs"
+    "check": "node scripts/check-all.mjs",
+    "check:staging": "node scripts/check-staging.mjs",
+    "smoke:prod": "node scripts/smoke-public.mjs"
   },
   "engines": {
     "node": ">=22.5"

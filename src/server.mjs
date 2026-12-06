@@ -1477,7 +1477,7 @@ function forgotPage({ error = '' } = {}) {
     <h1>忘记密码</h1>
     <p class="muted">输入注册邮箱。如果这个邮箱注册过，我们会发一封重置邮件，链接 1 小时内有效。</p>
     ${error ? `<p class="error">${esc(error)}</p>` : ''}
-    <form method="post" action="/visit/forgot" class="card" onsubmit="return submitForgot(this)">
+    <form method="post" action="/visit/forgot" class="card" onsubmit="if (window.submitForgot) { submitForgot(this); return false; }">
       <label>邮箱 <input name="email" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required></label>
       <button class="button">发重置邮件</button>
       <p id="forgot-status" class="muted small" role="status" aria-live="polite"></p>

@@ -233,18 +233,19 @@ await run('楼志指纹', async () => {
 
 await run('公开读接口', async () => {
   if (!tunnel) throw new Error('没有拿到隧道地址');
-  for (const path of [
+  const paths = [
     '/api/residents',
     '/api/floors',
     '/api/gate',
     '/api/chronicle',
     '/api/protocol/interest'
-  ]) {
+  ];
+  for (const path of paths) {
     const r = await get(`${tunnel}${path}`);
     const json = await r.json();
     if (!json.ok) throw new Error(`${path} 不是 ok`);
   }
-  return '4/4';
+  return `${paths.length}/${paths.length}`;
 });
 
 await run('MCP 只读工具', async () => {

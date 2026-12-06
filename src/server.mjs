@@ -10,6 +10,7 @@ import { handleMcpRequest } from './mcp.mjs';
 import { verifyLedger } from './ledger.mjs';
 import {
   sendVerificationEmail,
+  sendPasswordResetEmail,
   sendLampActivatedEmail,
   mailerConfigured
 } from './mailer.mjs';
@@ -53,6 +54,14 @@ const verifyLinkOf = (req, token) => {
     : process.env.PUBLIC_BASE_URL || 'https://changminglou.xyz';
   const path = local ? '/visit/verify' : '/verify';
   return `${base}${path}?token=${encodeURIComponent(token)}`;
+};
+
+// 重置链接：本地走本机；公网走稳定域名（根域名现在也指向楼本体）
+const resetLinkOf = (req, token) => {
+  const base = isLocalRequest(req)
+    ? originOf(req)
+    : process.env.PUBLIC_BASE_URL || 'https://changminglou.xyz';
+  return `${base}/visit/reset?token=${encodeURIComponent(token)}`;
 };
 
 const PORT = Number(process.env.PORT || 3000);
@@ -1402,6 +1411,7 @@ function visitPage({ error = '', mode = 'login', resendFor = '', next = '/' } = 
         <label>邮箱 <input name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
         <label>密码 <input name="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required></label>
         <p class="muted small">密码区分大小写。手机输入法请切到英文/半角；提示不对时，清空重输一遍再试。</p>
+        <p class="muted small"><a href="/visit/forgot">忘记密码？</a></p>
         <button class="button">进门</button>
       </form>
       <form method="post" action="/visit/register" class="card">
@@ -1447,6 +1457,66 @@ function mailWaitPage({ name = '', email = '', devLink = '' } = {}) {
       <input type="hidden" name="email" value="${esc(email)}">
       <button class="button ghost">重发确认邮件</button>
     </form>`
+  );
+}
+
+function forgotPage({ error = '' } = {}) {
+  return page(
+    '忘记密码',
+    `
+    <p class="back"><a href="/visit">← 回进门页</a></p>
+    <h1>忘记密码</h1>
+    <p class="muted">输入注册邮箱。如果这个邮箱注册过，我们会发一封重置邮件，链接 1 小时内有效。</p>
+    ${error ? `<p class="error">${esc(error)}</p>` : ''}
+    <form method="post" action="/visit/forgot" class="card">
+      <label>邮箱 <input name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" required></label>
+      <button class="button">发重置邮件</button>
+    </form>
+    <p class="muted small">想起来密码了？<a href="/visit">回去登录</a></p>`
+  );
+}
+
+function resetSentPage({ email = '', devLink = '' } = {}) {
+  return page(
+    '去邮箱看看',
+    `
+    <p class="back"><a href="/visit">← 回进门页</a></p>
+    <h1>去邮箱看看</h1>
+    <p>如果 <b>${esc(email)}</b> 注册过，重置邮件已经发出。</p>
+    <p class="muted">链接 1 小时内有效。没收到就翻一下垃圾邮件箱，过一分钟再试一次。</p>
+    ${
+      devLink
+        ? `<section class="notice">本地开发模式：邮件服务未配置，直接点 <a href="${esc(devLink)}">这个链接</a> 重设密码。</section>`
+        : ''
+    }`
+  );
+}
+
+function resetPage({ token = '', error = '' } = {}) {
+  return page(
+    '重设密码',
+    `
+    <p class="back"><a href="/visit">← 回进门页</a></p>
+    <h1>重设密码</h1>
+    <p class="muted">设一个新密码，至少 6 位。改完会直接登录。</p>
+    ${error ? `<p class="error">${esc(error)}</p>` : ''}
+    <form method="post" action="/visit/reset" class="card">
+      <input type="hidden" name="token" value="${esc(token)}">
+      <label>新密码 <input name="password" type="password" minlength="6" autocomplete="new-password" required></label>
+      <label>再输一遍 <input name="confirm" type="password" minlength="6" autocomplete="new-password" required></label>
+      <button class="button">改密码并进门</button>
+    </form>
+    <p class="muted small">链接过期了？<a href="/visit/forgot">重新发一封</a></p>`
+  );
+}
+
+function resetErrorPage(message = '链接无效或已过期') {
+  return page(
+    '重置链接无效',
+    `
+    <h1>链接无效或已过期</h1>
+    <p class="muted">${esc(message)}</p>
+    <p><a href="/visit/forgot">重新发一封重置邮件</a> · <a href="/visit">回进门页</a></p>`
   );
 }
 
@@ -1933,6 +2003,105 @@ const server = http.createServer(async (req, res) => {
           res,
           200,
           visitPage({ error: error.message, mode: 'login' }),
+          'text/html; charset=utf-8'
+        );
+      }
+    }
+
+    if (req.method === 'GET' && path === '/visit/forgot') {
+      return text(res, 200, forgotPage(), 'text/html; charset=utf-8');
+    }
+
+    if (req.method === 'POST' && path === '/visit/forgot') {
+      const form = await readForm(req);
+      try {
+        if (!mailerConfigured() && !isLocalRequest(req)) {
+          throw new Error('邮件服务还没配置好，暂时不能重发');
+        }
+        const { visitor, token } = access.beginPasswordReset(form.email);
+        let link = '';
+        let delivered = false;
+        if (visitor && token) {
+          link = resetLinkOf(req, token);
+          const mail = await sendPasswordResetEmail({
+            to: visitor.email,
+            name: visitor.name,
+            link
+          });
+          delivered = mail.delivered;
+        }
+        return text(
+          res,
+          200,
+          resetSentPage({
+            email: String(form.email || '').trim(),
+            devLink: token && !delivered ? link : ''
+          }),
+          'text/html; charset=utf-8'
+        );
+      } catch (error) {
+        return text(
+          res,
+          200,
+          forgotPage({ error: error.message }),
+          'text/html; charset=utf-8'
+        );
+      }
+    }
+
+    if (req.method === 'GET' && path === '/visit/reset') {
+      const token = url.searchParams.get('token');
+      const visitor = access.findPasswordReset(token);
+      if (!visitor) {
+        return text(
+          res,
+          400,
+          resetErrorPage(),
+          'text/html; charset=utf-8'
+        );
+      }
+      return text(
+        res,
+        200,
+        resetPage({ token }),
+        'text/html; charset=utf-8'
+      );
+    }
+
+    if (req.method === 'POST' && path === '/visit/reset') {
+      const form = await readForm(req);
+      const token = String(form.token || '');
+      const password = String(form.password || '');
+      if (password !== String(form.confirm || '')) {
+        return text(
+          res,
+          200,
+          resetPage({ token, error: '两次输入的密码不一样' }),
+          'text/html; charset=utf-8'
+        );
+      }
+      if (password.length < 6) {
+        return text(
+          res,
+          200,
+          resetPage({ token, error: '密码至少 6 位' }),
+          'text/html; charset=utf-8'
+        );
+      }
+      try {
+        const visitor = access.resetPasswordWithToken(token, password);
+        access.setCookie(
+          res,
+          'cml_session',
+          access.issueSession(visitor.id),
+          30 * 24 * 3600
+        );
+        return redirect(res, '/');
+      } catch (error) {
+        return text(
+          res,
+          400,
+          resetErrorPage(error.message),
           'text/html; charset=utf-8'
         );
       }

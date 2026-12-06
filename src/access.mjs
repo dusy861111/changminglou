@@ -265,6 +265,67 @@ export function resendVerification(emailInput) {
   return { visitor, token };
 }
 
+const RESET_HOURS = 1;
+const resetExpiry = () =>
+  new Date(Date.now() + RESET_HOURS * 3600 * 1000).toISOString();
+
+// 忘记密码：邮箱存在才发信；不存在也返回同样的页面，不泄露账号是否存在。
+// 一分钟内重复请求不再发新信，但也不报错。
+export function beginPasswordReset(emailInput) {
+  const email = normalizeEmail(emailInput);
+  const visitor = db
+    .prepare('SELECT * FROM visitors WHERE email = ?')
+    .get(email);
+  if (!visitor) return { visitor: null, token: null };
+
+  if (
+    visitor.reset_sent_at &&
+    Date.now() - Date.parse(visitor.reset_sent_at) < RESEND_SECONDS * 1000
+  ) {
+    return { visitor, token: null, throttled: true };
+  }
+
+  const token = newToken();
+  db.prepare(
+    'UPDATE visitors SET reset_token = ?, reset_expires = ?, reset_sent_at = ? WHERE id = ?'
+  ).run(token, resetExpiry(), nowISO(), visitor.id);
+  return { visitor, token };
+}
+
+export function findPasswordReset(tokenInput) {
+  const token = String(tokenInput || '').trim();
+  if (!token) return null;
+  const visitor = db
+    .prepare('SELECT * FROM visitors WHERE reset_token = ?')
+    .get(token);
+  if (!visitor) return null;
+  if (visitor.reset_expires && visitor.reset_expires < nowISO()) return null;
+  return visitor;
+}
+
+// 重设密码成功后：旧 token 作废；顺便把邮箱标成已确认（点重置链接已经证明邮箱在手）
+export function resetPasswordWithToken(tokenInput, passwordInput) {
+  const password = String(passwordInput || '');
+  if (password.length < 6) throw new Error('密码至少 6 位');
+  const visitor = findPasswordReset(tokenInput);
+  if (!visitor) throw new Error('重置链接无效或已过期');
+
+  const salt = randomBytes(16).toString('hex');
+  const hash = scryptSync(password, salt, 64).toString('hex');
+  db.prepare(
+    `UPDATE visitors
+       SET password_hash = ?, salt = ?,
+           reset_token = NULL, reset_expires = NULL, reset_sent_at = NULL,
+           email_verified = 1, verify_token = NULL, verify_expires = NULL,
+           verify_sent_at = NULL, verify_next = NULL,
+           last_seen_at = ?
+     WHERE id = ?`
+  ).run(hash, salt, nowISO(), visitor.id);
+  return db
+    .prepare('SELECT * FROM visitors WHERE id = ?')
+    .get(visitor.id);
+}
+
 export function loginVisitor(emailInput, passwordInput) {
   const email = normalizeEmail(emailInput);
   const visitor = db

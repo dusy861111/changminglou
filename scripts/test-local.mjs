@@ -889,6 +889,75 @@ try {
     '带 next 的退出应该回到进门页'
   );
 
+  // 忘记密码：发信 → 重设 → 新密码登录
+  response = await fetch(`${BASE}/visit/forgot`);
+  assert(
+    response.status === 200 && (await response.text()).includes('忘记密码'),
+    '忘记密码页应该可访问'
+  );
+
+  response = await postForm('/visit/forgot', { email: 'nobody@example.com' });
+  const nobodyResetHtml = await response.text();
+  assert(
+    response.status === 200 && !nobodyResetHtml.includes('/visit/reset?token='),
+    '未注册邮箱不应泄露重置链接'
+  );
+
+  response = await postForm('/visit/forgot', { email: 'test@example.com' });
+  const forgotHtml = await response.text();
+  const resetPath = (
+    forgotHtml.match(/\/visit\/reset\?token=[A-Za-z0-9_-]+/) || []
+  )[0];
+  assert(resetPath, '已注册邮箱应该拿到重置链接');
+
+  response = await postForm('/visit/forgot', { email: 'test@example.com' });
+  assert(
+    !(await response.text()).includes('/visit/reset?token='),
+    '一分钟内重复请求应该限流'
+  );
+
+  response = await fetch(`${BASE}${resetPath}`, { redirect: 'manual' });
+  assert(
+    response.status === 200 && (await response.text()).includes('重设密码'),
+    '重置页应该可访问'
+  );
+
+  const resetToken = new URLSearchParams(resetPath.split('?')[1]).get('token');
+  response = await postForm('/visit/reset', {
+    token: resetToken,
+    password: 'newsecret123',
+    confirm: 'newsecret123'
+  });
+  assert(
+    response.status === 302 && response.headers.get('location') === '/',
+    '重设成功后应该自动登录'
+  );
+  assert(
+    cookieOf(response).includes('cml_session='),
+    '重设成功后应该发 session cookie'
+  );
+
+  response = await postForm('/visit/login', {
+    email: 'test@example.com',
+    password: 'secret123'
+  });
+  assert(
+    (await response.text()).includes('邮箱或密码不对'),
+    '旧密码应该失效'
+  );
+
+  response = await postForm('/visit/login', {
+    email: 'test@example.com',
+    password: 'newsecret123'
+  });
+  assert(
+    response.status === 302 && cookieOf(response).includes('cml_session='),
+    '新密码应该能登录'
+  );
+
+  response = await fetch(`${BASE}${resetPath}`, { redirect: 'manual' });
+  assert(response.status === 400, '重置链接应该只能使用一次');
+
   response = await fetch(`${BASE}/visit/verify?token=bad-token`, {
     redirect: 'manual'
   });

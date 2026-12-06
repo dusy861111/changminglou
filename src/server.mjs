@@ -64,6 +64,14 @@ const resetLinkOf = (req, token) => {
   return `${base}/visit/reset?token=${encodeURIComponent(token)}`;
 };
 
+// 诊断日志用：只留前两位和域名，不把完整邮箱写进日志
+const maskEmail = (value = '') => {
+  const text = String(value).trim();
+  const at = text.indexOf('@');
+  if (at <= 0) return '(invalid)';
+  return `${text.slice(0, 2)}***@${text.slice(at + 1)}`;
+};
+
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '127.0.0.1';
 const LAMP_DAYS = Number(process.env.LAMP_DAYS || 30);
@@ -1408,7 +1416,7 @@ function visitPage({ error = '', mode = 'login', resendFor = '', next = '/' } = 
       <form method="post" action="/visit/login" class="card">
         <h2>登录</h2>
         <input type="hidden" name="next" value="${esc(next)}">
-        <label>邮箱 <input name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
+        <label>邮箱 <input name="email" type="text" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
         <label>密码 <input name="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required></label>
         <p class="muted small">密码区分大小写。手机输入法请切到英文/半角；提示不对时，清空重输一遍再试。</p>
         <p class="muted small"><a href="/visit/forgot">忘记密码？</a></p>
@@ -1418,7 +1426,7 @@ function visitPage({ error = '', mode = 'login', resendFor = '', next = '/' } = 
         <h2>注册</h2>
         <input type="hidden" name="next" value="${esc(next)}">
         <label>昵称 <input name="name" maxlength="40" placeholder="给自己起个名字" required></label>
-        <label>邮箱 <input name="email" type="email" autocomplete="email" required></label>
+        <label>邮箱 <input name="email" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required></label>
         <label>密码 <input name="password" type="password" minlength="6" autocomplete="new-password" required></label>
         <p class="muted">注册后去邮箱点一下确认链接，门才开。</p>
         <button class="button">开个门牌</button>
@@ -1468,11 +1476,12 @@ function forgotPage({ error = '' } = {}) {
     <h1>忘记密码</h1>
     <p class="muted">输入注册邮箱。如果这个邮箱注册过，我们会发一封重置邮件，链接 1 小时内有效。</p>
     ${error ? `<p class="error">${esc(error)}</p>` : ''}
-    <form method="post" action="/visit/forgot" class="card">
-      <label>邮箱 <input name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" required></label>
+    <form method="post" action="/visit/forgot" class="card" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='发送中…';">
+      <label>邮箱 <input name="email" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required></label>
       <button class="button">发重置邮件</button>
     </form>
-    <p class="muted small">想起来密码了？<a href="/visit">回去登录</a></p>`
+    <p class="muted small">想起来密码了？<a href="/visit">回去登录</a></p>
+    <p class="muted small">如果点了按钮没反应，请用系统浏览器（Safari / Chrome）打开这个页面再试。</p>`
   );
 }
 
@@ -1481,9 +1490,11 @@ function resetSentPage({ email = '', devLink = '' } = {}) {
     '去邮箱看看',
     `
     <p class="back"><a href="/visit">← 回进门页</a></p>
-    <h1>去邮箱看看</h1>
+    <h1>请查收</h1>
+    <p class="success">请求已收到。</p>
     <p>如果 <b>${esc(email)}</b> 注册过，重置邮件已经发出。</p>
-    <p class="muted">链接 1 小时内有效。没收到就翻一下垃圾邮件箱，过一分钟再试一次。</p>
+    <p class="muted">链接 1 小时内有效。没收到：先翻垃圾邮件箱，确认注册邮箱没写错；过一分钟可以再发一次。</p>
+    <p class="muted small"><a href="/visit/forgot">重新填一次邮箱</a></p>
     ${
       devLink
         ? `<section class="notice">本地开发模式：邮件服务未配置，直接点 <a href="${esc(devLink)}">这个链接</a> 重设密码。</section>`
@@ -2016,9 +2027,9 @@ const server = http.createServer(async (req, res) => {
       const form = await readForm(req);
       try {
         if (!mailerConfigured() && !isLocalRequest(req)) {
-          throw new Error('邮件服务还没配置好，暂时不能重发');
+          throw new Error('邮件服务还没配置好，暂时不能发重置邮件');
         }
-        const { visitor, token } = access.beginPasswordReset(form.email);
+        const { visitor, token, throttled } = access.beginPasswordReset(form.email);
         let link = '';
         let delivered = false;
         if (visitor && token) {
@@ -2030,6 +2041,9 @@ const server = http.createServer(async (req, res) => {
           });
           delivered = mail.delivered;
         }
+        console.log(
+          `重置请求：${maskEmail(form.email)} found=${Boolean(visitor)} sent=${delivered}${throttled ? ' throttled' : ''}`
+        );
         return text(
           res,
           200,
@@ -2040,6 +2054,7 @@ const server = http.createServer(async (req, res) => {
           'text/html; charset=utf-8'
         );
       } catch (error) {
+        console.error('重置邮件发送失败：', error.message);
         return text(
           res,
           200,

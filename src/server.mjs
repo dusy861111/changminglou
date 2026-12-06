@@ -1549,12 +1549,13 @@ function resetPage({ token = '', error = '' } = {}) {
     <h1>重设密码</h1>
     <p class="muted">设一个新密码，至少 6 位。改完会直接登录。</p>
     ${error ? `<p class="error">${esc(error)}</p>` : ''}
-    <form method="post" action="/visit/reset" class="card">
+    <form method="post" action="/visit/reset" class="card" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='正在改…';">
       <input type="hidden" name="token" value="${esc(token)}">
       <label>新密码 <input name="password" type="password" minlength="6" autocomplete="new-password" required></label>
       <label>再输一遍 <input name="confirm" type="password" minlength="6" autocomplete="new-password" required></label>
       <button class="button">改密码并进门</button>
     </form>
+    <p class="muted small">点一次就好，改完会自动登录。</p>
     <p class="muted small">链接过期了？<a href="/visit/forgot">重新发一封</a></p>`
   );
 }
@@ -2151,6 +2152,8 @@ const server = http.createServer(async (req, res) => {
         );
         return redirect(res, '/');
       } catch (error) {
+        // 重复提交：第一次已经把 token 用掉并发出了 session；这里直接回楼里，不报失效
+        if (viewerInfo(req)) return redirect(res, '/');
         return text(
           res,
           400,

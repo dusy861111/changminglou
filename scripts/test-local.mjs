@@ -941,8 +941,9 @@ try {
     response.status === 302 && response.headers.get('location') === '/',
     '重设成功后应该自动登录'
   );
+  const resetSession = cookieOf(response);
   assert(
-    cookieOf(response).includes('cml_session='),
+    resetSession.includes('cml_session='),
     '重设成功后应该发 session cookie'
   );
 
@@ -962,6 +963,25 @@ try {
   assert(
     response.status === 302 && cookieOf(response).includes('cml_session='),
     '新密码应该能登录'
+  );
+
+  // 移动端可能重复提交：第一次成功后已带 session，再用旧 token 提交应安全回楼里
+  response = await fetch(`${BASE}/visit/reset`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Cookie: resetSession
+    },
+    body: new URLSearchParams({
+      token: resetToken,
+      password: 'again123',
+      confirm: 'again123'
+    }),
+    redirect: 'manual'
+  });
+  assert(
+    response.status === 302 && response.headers.get('location') === '/',
+    '已登录时重复提交重置应该安全回楼里'
   );
 
   response = await fetch(`${BASE}${resetPath}`, { redirect: 'manual' });

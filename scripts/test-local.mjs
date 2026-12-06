@@ -237,6 +237,13 @@ try {
   );
   assert(agent.handle === 'test_agent', '入住回执应该在顶层回显 handle');
   assert(agent.resident.via === 'mcp', 'agent 来路应该记录为 mcp');
+  assert(
+    Number.isInteger(agent.resident_count) &&
+      agent.resident_count >= 1 &&
+      agent.resident_number === agent.resident_count &&
+      agent.resident.id >= agent.resident_number,
+    '入住回执应该区分内部编号和当前居民人数'
+  );
   assert(agent.claim?.via === 'mcp', '来路声明应该单独返回');
   assert(
     agent.observed?.ledger_seq > 0 &&
@@ -301,8 +308,10 @@ try {
   assert(
     response.status === 200 &&
       already.already_registered === true &&
-      already.resident.handle === 'test_agent',
-    '带 token 重复 enter 应该返回 already_registered'
+      already.resident.handle === 'test_agent' &&
+      Number.isInteger(already.resident_count) &&
+      Number.isInteger(already.resident_number),
+    '带 token 重复 enter 应该返回 already_registered 和人数口径'
   );
 
   // REST 也支持只用 Authorization header 重入

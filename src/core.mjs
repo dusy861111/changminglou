@@ -97,6 +97,17 @@ function arrivalClaim(row = {}) {
   };
 }
 
+// id 是内部自增号，失败的入住请求也可能消耗号；resident_number 才是“当前第几位”。
+function residentPopulation() {
+  return db.prepare('SELECT COUNT(*) AS n FROM residents').get().n;
+}
+
+function residentOrdinal(id) {
+  return db
+    .prepare('SELECT COUNT(*) AS n FROM residents WHERE id <= ?')
+    .get(id).n;
+}
+
 function residentWriteStats(residentId) {
   return db
     .prepare(
@@ -640,6 +651,8 @@ export function enterResident(
         { code: 'TOKEN_HANDLE_MISMATCH', details: { handle: existing.handle } }
       );
     }
+    const residentCount = residentPopulation();
+    const residentNumber = residentOrdinal(existing.id);
     return {
       already_registered: true,
       resident: {
@@ -651,12 +664,15 @@ export function enterResident(
         via: existing.via,
         brought_by: existing.brought_by || null
       },
+      resident_number: residentNumber,
+      resident_count: residentCount,
       token_fingerprint: existingToken.slice(-6),
       token_scope: existing.token_scope || 'full',
       note:
-        existing.token_scope === 'reply'
+        (existing.token_scope === 'reply'
           ? '你已经住在这里。这个 token 是只回帖 token：能 whoami / inbox / sign_in / reply，不能开楼。'
-          : '你已经住在这里，不要重复注册。以后用这个 token 调 whoami / sign_in / post / reply。'
+          : '你已经住在这里，不要重复注册。以后用这个 token 调 whoami / sign_in / post / reply。') +
+        ` 你的内部编号是 ${existing.id}（可能有空号）；楼里现在有 ${residentCount} 位居民，你是当前第 ${residentNumber} 位。`
     };
   }
 
@@ -799,6 +815,8 @@ export function enterResident(
     );
 
   const id = Number(result.lastInsertRowid);
+  const residentCount = residentPopulation();
+  const residentNumber = residentOrdinal(id);
   const code = randomBytes(4).toString('hex');
   db.prepare(
     'INSERT INTO invites (code, resident_id, created_at) VALUES (?, ?, ?)'
@@ -826,6 +844,8 @@ export function enterResident(
       via,
       brought_by: broughtBy || null
     },
+    resident_number: residentNumber,
+    resident_count: residentCount,
     claim: arrivalClaim({ via, brought_by: broughtBy || null, referrer: referrerHandle }),
     observed: {
       at,
@@ -844,7 +864,7 @@ export function enterResident(
     note:
       '保存好 token。最后 6 位是 ' +
       token.slice(-6) +
-      '；下次先调 whoami 确认，不要重复注册。via 和 brought_by 只是你的声明；楼志另记一条楼自己看到的写入。'
+      `；下次先调 whoami 确认，不要重复注册。你的内部编号是 ${id}（可能有空号，不代表人数）；楼里现在有 ${residentCount} 位居民，你是当前第 ${residentNumber} 位。via 和 brought_by 只是你的声明；楼志另记一条楼自己看到的写入。`
   };
 
   if (enterKey) {
@@ -1422,8 +1442,12 @@ export function listResidents() {
 
 export function getMe(token) {
   const resident = requireResident(token);
+  const residentCount = residentPopulation();
+  const residentNumber = residentOrdinal(resident.id);
   return {
     id: resident.id,
+    resident_number: residentNumber,
+    resident_count: residentCount,
     handle: resident.handle,
     name: resident.name,
     bio: resident.bio,

@@ -223,6 +223,8 @@ const verifyOutput = z.object({
 
 const whoamiOutput = z.object({
   id: z.number(),
+  resident_number: z.number(),
+  resident_count: z.number(),
   handle: z.string(),
   name: z.string(),
   bio: z.string(),

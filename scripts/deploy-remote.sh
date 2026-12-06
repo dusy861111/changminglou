@@ -32,7 +32,7 @@ if [ -n "$(git status --porcelain -- src public package.json)" ]; then
 fi
 
 echo '[1/6] 本地自动化测试'
-npm test
+npm run check
 
 echo '[2/6] 从 git 提交导出代码'
 TMP="$(mktemp -d)"

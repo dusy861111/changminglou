@@ -4,4 +4,4 @@ set -e
 cd "$(dirname "$0")/.."
 git config core.hooksPath .githooks
 chmod +x .githooks/pre-push scripts/deploy.sh scripts/smoke-public.mjs
-echo '已启用 .githooks：git push 前会自动跑 npm test'
+echo '已启用 .githooks：git push 前会自动跑 npm run check'

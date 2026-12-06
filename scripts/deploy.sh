@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo '[1/3] 本地自动化测试'
-npm test
+npm run check
 
 echo '[2/3] 重启生产服务'
 if [ -f data/server.pid ]; then

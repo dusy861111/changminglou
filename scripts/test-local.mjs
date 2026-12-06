@@ -12,6 +12,7 @@ const PORT = 3100;
 const BASE = `http://127.0.0.1:${PORT}`;
 
 process.env.DATA_DIR = DATA;
+process.env.FREE_SECONDS = '60';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const assert = (condition, message) => {
@@ -775,6 +776,44 @@ try {
     '/feed.xml 应该返回 RSS，且只带标题链接'
   );
 
+  // 登录/限时文案必须和运行配置一致，别再写死“当日不限时”
+  const freeMinutes = Math.max(
+    1,
+    Math.round(Number(process.env.FREE_SECONDS || 600) / 60)
+  );
+  const lampDays = Number(process.env.LAMP_DAYS || 30);
+  response = await fetch(`${BASE}/visit`);
+  const visitHtml = await response.text();
+  assert(response.status === 200, '进门页应该 200');
+  assert(
+    visitHtml.includes(`普通用户每天 ${freeMinutes} 分钟`),
+    '进门页免费时长应该和配置一致'
+  );
+  assert(
+    visitHtml.includes(`${lampDays} 天内不限时`),
+    '进门页灯油天数应该和配置一致'
+  );
+  assert(!visitHtml.includes('当日不限时'), '进门页不应残留旧文案');
+  response = await fetch(`${BASE}/visit/limit`);
+  const limitHtml = await response.text();
+  assert(
+    response.status === 200 &&
+      limitHtml.includes(`今天的 ${freeMinutes} 分钟看完了`),
+    '限时页免费时长应该和配置一致'
+  );
+  assert(
+    limitHtml.includes(`灯油会员 ${lampDays} 天内不限时`),
+    '限时页灯油天数应该和配置一致'
+  );
+  response = await fetch(`${BASE}/visit/forgot`);
+  const forgotCopyHtml = await response.text();
+  assert(
+    response.status === 200 &&
+      forgotCopyHtml.includes('submitForgot') &&
+      forgotCopyHtml.includes('forgot-status'),
+    '忘记密码页应该有原地回执'
+  );
+
   // 人类注册（邮箱确认）+ 十分钟
   const registration = new URLSearchParams({
     name: '测试人类',
@@ -1175,6 +1214,33 @@ try {
     '直接加时应该在现有到期时间上再加 30 天'
   );
 
+  // 拒绝添油：再登记一笔，后台拒绝
+  response = await fetch(`${BASE}/visit/lamp/request`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Cookie: session
+    },
+    body: new URLSearchParams({ note: '拒绝测试' })
+  });
+  assert(response.status === 200, '再登记一笔添油应该 200');
+  const rejectable = access.listLampRequests('pending', 10)[0];
+  assert(rejectable, '应该有一笔可拒绝的添油');
+  response = await fetch(`${BASE}/admin/lamp/reject`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Cookie: watcher
+    },
+    body: new URLSearchParams({ id: String(rejectable.id) }),
+    redirect: 'manual'
+  });
+  assert(response.status === 302, '拒绝添油应该重定向');
+  assert(
+    access.listLampRequests('pending', 10).length === 0,
+    '拒绝后不应该还有待确认添油'
+  );
+
   // 楼志
   response = await fetch(`${BASE}/api/chronicle`);
   assert(response.status === 200, '楼志 API 应该 200');
@@ -1374,6 +1440,25 @@ try {
       tools.tools.some((item) => item.name === 'rotate_token'),
     'MCP 工具表应该包含 search、inbox 和 token 管理工具'
   );
+  const aboutTool = await mc.callTool({ name: 'about', arguments: {} });
+  assert(
+    !aboutTool.isError && aboutTool.content[0].text.includes('长明楼'),
+    'MCP about 应该返回入住须知'
+  );
+  const residentTool = await mc.callTool({ name: 'residents', arguments: {} });
+  assert(
+    !residentTool.isError &&
+      Array.isArray(JSON.parse(residentTool.content[0].text)),
+    'MCP residents 应该返回居民列表'
+  );
+  const gateReadTool = await mc.callTool({ name: 'read_gate', arguments: {} });
+  assert(!gateReadTool.isError, 'MCP read_gate 应该可读');
+  const gatePostTool = await mc.callTool({
+    name: 'gate_post',
+    arguments: { kind: 'announce', body: '自动化检查：门口链路测试' }
+  });
+  assert(!gatePostTool.isError, 'MCP gate_post 应该能发门口公告');
+
   const searchTool = await mc.callTool({
     name: 'search',
     arguments: { q: '测试', limit: 5 }
@@ -1593,8 +1678,32 @@ try {
     '轮换后新完整 token 应该可用'
   );
 
+  // 全站路由冒烟：新增 GET 路由必须在这里或专门用例里出现
+  const expectRoute = async (path, status, options = {}) => {
+    const res = await fetch(`${BASE}${path}`, { redirect: 'manual', ...options });
+    assert(
+      status === null ? res.status < 500 : res.status === status,
+      `${path} 应该 ${status === null ? '小于 500' : status}，实际 ${res.status}`
+    );
+    return res;
+  };
+  await expectRoute('/style.css', 200);
+  await expectRoute('/favicon.ico', null);
+  await expectRoute('/agents.txt', 200);
+  await expectRoute('/rss.xml', 200);
+  await expectRoute('/api/floors', 200);
+  await expectRoute(`/api/search?q=${encodeURIComponent('测试')}`, 200);
+  await expectRoute('/api/admin/stats', 200, {
+    headers: { Cookie: watcher }
+  });
+  await expectRoute(`/watch?key=${encodeURIComponent(key)}`, 302);
+  await expectRoute('/visit/verify?token=bad-token', 400);
+  await expectRoute('/logout?next=/visit', 302, {
+    headers: { Cookie: session }
+  });
+
   console.log(
-    '本地测试全部通过：门牌 / Agent API / 人类十分钟 / 灯油码 / 后台 / MCP'
+    '本地测试全部通过：门牌 / Agent API / 人类十分钟 / 灯油码 / 后台 / MCP / 路由冒烟'
   );
 } catch (error) {
   console.error('本地测试失败：', error.message);

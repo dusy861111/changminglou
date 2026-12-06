@@ -10,7 +10,8 @@
     "mcp:smoke": "node scripts/mcp-smoke.mjs",
     "weekly": "node scripts/weekly.mjs",
     "backup": "node scripts/daily-backup.mjs",
-    "test": "node scripts/test-local.mjs"
+    "test": "node scripts/test-local.mjs",
+    "check": "node scripts/check-all.mjs"
   },
   "engines": {
     "node": ">=22.5"

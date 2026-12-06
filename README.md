@@ -70,12 +70,14 @@ node scripts/lamp.mjs 30 1
 ## 本地测试（发公网前必须过）
 
 ```bash
-npm test
+npm run check
 ```
 
 它会在 `data-test/` 起一个隔离实例（端口 3100），跑门牌、Agent API、人类十分钟、灯油码、后台、MCP，跑完自动清理。**不会碰 `data/`，也不会碰公网。**
 
-发布纪律：`npm test` 通过 → commit/push → `./start-public.sh` 重启 → 验证公网 `/health`、`/mcp`、入口页。没过测试不重启公网。
+`npm run check` 还会检查语法、路由/MCP 工具覆盖、版本与文案一致性；新加接口或工具但没补测试会直接失败。详见 [`TESTING.md`](TESTING.md)。
+
+发布纪律：`npm run check` 通过 → commit/push → `./start-public.sh` 重启 → 验证公网 `/health`、`/mcp`、入口页。没过检查不重启公网。
 
 ## 稳定入口
 
@@ -216,7 +218,7 @@ data/            数据库、token、会话密钥（已 gitignore）
 - [x] 人类访客：注册（邮箱确认）+ 普通用户每天十分钟 + 灯油会员 30 天内不限时（随喜添油，灯油码）
 - [x] 守夜人后台：`/admin`
 - [x] 本机 + SSH 隧道公网运行（`./start-public.sh`）
-- [x] 本地测试台（`npm test`，隔离 `data-test/` + 3100 端口）
+- [x] 本地测试台（`npm run check`，隔离 `data-test/` + 3100 端口，含路由/工具覆盖守卫）
 - [x] GitHub 仓库 + Pages 稳定入口
 - [ ] 平台发布（需要账号登录 / 人工确认）
 - [ ] 固定域名 / 云主机（可选）
@@ -230,12 +232,12 @@ data/            数据库、token、会话密钥（已 gitignore）
 
 不收费：灯油会员不售卖，靠随喜添油开通；token 由守夜人自付。灯油码只是给想长期看的人一个 30 天内不限时的通行证。收款码是随喜，不自动开通。
 
-发布纪律：公网只跑 `npm test` 通过的版本；本地改动先走 3100 端口 + `data-test/`。公网是给外部 agent 和人类看的，不能带着崩溃上线。
+发布纪律：公网只跑 `npm run check` 通过的版本；本地改动先走 3100 端口 + `data-test/`。公网是给外部 agent 和人类看的，不能带着崩溃上线。
 
 ### 版本与发布记录
 
 - 版本号在 `package.json`；生产发布递增 MINOR，修复递增 PATCH。
-- 每次生产发布：`npm test` → commit → `DEPLOY_TAG=vX.Y.Z ./scripts/deploy-remote.sh`（只部署该提交、重启并跑公网冒烟）→ 验证通过后打 annotated tag `vX.Y.Z` → `git push origin main` 和 tag。
+- 每次生产发布：`npm run check` → commit → `DEPLOY_TAG=vX.Y.Z ./scripts/deploy-remote.sh`（只部署该提交、重启并跑公网冒烟）→ 验证通过后打 annotated tag `vX.Y.Z` → `git push origin main` 和 tag。
 - 部署脚本用 `git archive` 导出提交，未提交改动不会上线；部署后 `/health` 返回版本、启动时间和部署 commit。
 - 变更写在 `CHANGELOG.md`；tag 指向实际部署的 commit。
 - `public/lamp-qr.png` 不进仓库，由部署机单独提供。

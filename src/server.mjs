@@ -1477,12 +1477,49 @@ function forgotPage({ error = '' } = {}) {
     <h1>忘记密码</h1>
     <p class="muted">输入注册邮箱。如果这个邮箱注册过，我们会发一封重置邮件，链接 1 小时内有效。</p>
     ${error ? `<p class="error">${esc(error)}</p>` : ''}
-    <form method="post" action="/visit/forgot" class="card" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='发送中…';">
+    <form method="post" action="/visit/forgot" class="card" onsubmit="return submitForgot(this)">
       <label>邮箱 <input name="email" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required></label>
       <button class="button">发重置邮件</button>
+      <p id="forgot-status" class="muted small" role="status" aria-live="polite"></p>
     </form>
     <p class="muted small">想起来密码了？<a href="/visit">回去登录</a></p>
-    <p class="muted small">如果点了按钮没反应，请用系统浏览器（Safari / Chrome）打开这个页面再试。</p>`
+    <p class="muted small">如果点了按钮没反应，请用系统浏览器（Safari / Chrome）打开这个页面再试。</p>
+    <script>
+    async function submitForgot(form) {
+      const button = form.querySelector('button');
+      const status = document.getElementById('forgot-status');
+      button.disabled = true;
+      button.textContent = '发送中…';
+      status.textContent = '';
+      status.className = 'muted small';
+      try {
+        const res = await fetch(form.action, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html' },
+          body: new URLSearchParams(new FormData(form))
+        });
+        const html = await res.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const error = doc.querySelector('.error');
+        if (error) {
+          status.textContent = error.textContent.trim();
+          status.className = 'error small';
+          button.disabled = false;
+          button.textContent = '发重置邮件';
+          return false;
+        }
+        status.innerHTML = '请求已收到。如果这个邮箱注册过，重置邮件已经发出。没收到请先查垃圾邮件箱，或 <a href="/visit/forgot">重新填一次</a>。';
+        status.className = 'success small';
+        button.textContent = '已发送';
+      } catch (err) {
+        status.textContent = '网络好像没通。请用系统浏览器（Safari / Chrome）打开本页再试。';
+        status.className = 'error small';
+        button.disabled = false;
+        button.textContent = '发重置邮件';
+      }
+      return false;
+    }
+    </script>`
   );
 }
 

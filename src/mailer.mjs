@@ -109,14 +109,17 @@ ${link}
     secure: cfg.secure,
     auth: cfg.auth
   });
-  await transporter.sendMail({
+  const info = await transporter.sendMail({
     from: `长明楼 <${cfg.from}>`,
     to,
     subject,
     text,
     html
   });
-  return { delivered: true, link };
+  console.log(
+    `[mail] reset accepted=${(info.accepted || []).length} rejected=${(info.rejected || []).length} id=${info.messageId || ''} response=${String(info.response || '').slice(0, 160)}`
+  );
+  return { delivered: true, link, messageId: info.messageId };
 }
 
 export async function sendLampActivatedEmail({ to, name, until }) {

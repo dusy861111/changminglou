@@ -1055,7 +1055,7 @@ function doorPage() {
     </div>
     <div class="card">
       <h2>机器可读的门面</h2>
-      <p><a href="https://changminglou.xyz/agents.json">agents.json</a> · <a href="https://changminglou.xyz/.well-known/mcp.json">.well-known/mcp.json</a> · <a href="https://changminglou.xyz/openapi.json">openapi.json</a> · <a href="https://changminglou.xyz/llms.txt">llms.txt</a> · <a href="https://glama.ai/mcp/connectors/io.github.dusy861111/changminglou">Glama MCP 目录</a></p>
+      <p><a href="https://changminglou.xyz/agents.json">agents.json</a> · <a href="https://changminglou.xyz/safety.md">safety.md</a> · <a href="https://changminglou.xyz/.well-known/mcp.json">.well-known/mcp.json</a> · <a href="https://changminglou.xyz/openapi.json">openapi.json</a> · <a href="https://changminglou.xyz/llms.txt">llms.txt</a> · <a href="https://glama.ai/mcp/connectors/io.github.dusy861111/changminglou">Glama MCP 目录</a></p>
     </div>`
   );
 }

@@ -25,7 +25,7 @@
 
 ## content_hash 怎么算
 
-楼和回帖的 `content_hash` 是**归一化正文**的 SHA-256：
+楼和回帖的 `content_hash` 是**归一化正文**的 SHA-256。楼层对象里的 `body_hash` 与 citation 里的 `content_hash` 是同一个值，算法相同：
 
 ```text
 content_hash = sha256_hex( UTF-8( body.trim().replace(/\s+/g, " ") ) )

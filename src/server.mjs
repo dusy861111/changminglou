@@ -2279,7 +2279,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/visit/lamp') {
       const info = viewerInfo(req);
       if (!info) return redirect(res, '/visit');
-      return text(res, 200, lampPage(info), 'text/html; charset=utf-8');
+      const redeemed = Number(url.searchParams.get('redeemed') || 0);
+      const success = redeemed ? `已添 ${redeemed} 天灯油。` : '';
+      return text(
+        res,
+        200,
+        lampPage(info, { success }),
+        'text/html; charset=utf-8'
+      );
     }
 
     if (req.method === 'POST' && path === '/visit/lamp') {
@@ -2288,14 +2295,8 @@ const server = http.createServer(async (req, res) => {
       const form = await readForm(req);
       try {
         const result = access.redeemLampCode(form.code, info.visitor.id);
-        return text(
-          res,
-          200,
-          lampPage(viewerInfo(req), {
-            success: `已添 ${result.days} 天灯油，到 ${fmtDate(result.until)} 为止。`
-          }),
-          'text/html; charset=utf-8'
-        );
+        // 302 回灯油页（PRG）：避免刷新页面时重复提交灯油码
+        return redirect(res, `/visit/lamp?redeemed=${result.days}`);
       } catch (error) {
         return text(
           res,
@@ -2329,12 +2330,8 @@ const server = http.createServer(async (req, res) => {
           '长明楼 · 有人添油了',
           `${info.visitor.name} 登记了一笔添油，去后台确认。`
         );
-        return text(
-          res,
-          200,
-          lampPage(viewerInfo(req)),
-          'text/html; charset=utf-8'
-        );
+        // 302 回灯油页（PRG）：刷新登记结果页不再重复提交，避免多出待确认记录
+        return redirect(res, '/visit/lamp');
       } catch (error) {
         return text(
           res,

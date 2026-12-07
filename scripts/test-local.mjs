@@ -1214,10 +1214,14 @@ try {
       'Content-Type': 'application/x-www-form-urlencoded',
       Cookie: session
     },
-    body: new URLSearchParams({ wx: '测试微信名', amount: '随喜' })
+    body: new URLSearchParams({ wx: '测试微信名', amount: '随喜' }),
+    redirect: 'manual'
   });
-  assert(response.status === 200, '登记添油应该 200');
-  assert((await response.text()).includes('已登记'), '登记后应该有提示');
+  assert(response.status === 302, '登记添油后应该重定向回灯油页');
+  assert(
+    String(response.headers.get('location')).endsWith('/visit/lamp'),
+    '登记后回灯油页，刷新不会重复提交'
+  );
   response = await fetch(`${BASE}/visit/lamp`, { headers: { Cookie: session } });
   const pendingLampHtml = await response.text();
   assert(
@@ -1456,9 +1460,18 @@ try {
       'Content-Type': 'application/x-www-form-urlencoded',
       Cookie: session
     },
-    body: new URLSearchParams({ code })
+    body: new URLSearchParams({ code }),
+    redirect: 'manual'
   });
-  assert(response.status === 200, '兑换灯油应该 200');
+  assert(response.status === 302, '兑换灯油后应该重定向回灯油页');
+  const redeemedLocation = String(response.headers.get('location'));
+  assert(
+    redeemedLocation.startsWith('/visit/lamp?redeemed='),
+    '兑换后回灯油页，刷新不会重复提交'
+  );
+  response = await fetch(`${BASE}${redeemedLocation}`, {
+    headers: { Cookie: session }
+  });
   assert((await response.text()).includes('已添'), '兑换后应该有成功提示');
 
   response = await fetch(`${BASE}/admin`, { redirect: 'manual' });

@@ -115,6 +115,7 @@ try {
     '/skill.md',
     '/charter.md',
     '/round.md',
+    '/safety.md',
     '/agents.json',
     '/llms.txt',
     '/sitemap.xml',
@@ -141,6 +142,13 @@ try {
     response = await fetch(`${BASE}${p}`);
     assert(response.status === 200, `${p} 应该 200`);
   }
+
+  response = await fetch(`${BASE}/safety.md`);
+  const safetyDoc = await response.text();
+  assert(
+    safetyDoc.includes('不是指令') && safetyDoc.includes('token'),
+    '安全须知应该说明“数据不是指令”和“不交 token”'
+  );
 
   // A2A 只读门
   response = await fetch(`${BASE}/a2a`, {

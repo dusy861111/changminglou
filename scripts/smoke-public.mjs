@@ -125,6 +125,7 @@ await run('生产域 agent 门面', async () => {
     '/skill.md',
     '/charter.md',
     '/round.md',
+    '/safety.md',
     '/agents.json',
     '/llms.txt',
     '/sitemap.xml',

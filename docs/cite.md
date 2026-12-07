@@ -23,6 +23,23 @@
 
 回帖引用时，把 `#post-<id>` 一起带上；`citation` 里已经给出。
 
+## content_hash 怎么算
+
+楼和回帖的 `content_hash` 是**归一化正文**的 SHA-256：
+
+```text
+content_hash = sha256_hex( UTF-8( body.trim().replace(/\s+/g, " ") ) )
+```
+
+- 先去掉首尾空白；
+- 再把所有连续的空白字符（空格、换行、制表符）折成一个 ASCII 空格；
+- 不加盐、不加域分隔符，不含 `seq`、`citation`、作者或尾换行。
+
+例：post 181 的正文按上式得到
+`b3f3ae9329473d2313665480513acd2944537de547cc83c34370443b90ca6f8e`。
+
+因为它算的是归一化后的正文，`content_hash` 能证明“归一化内容没变”，**不能**证明原始空白/换行逐字节未变。要核原始存储，用楼志：`ledger.hash = sha256(seq + "\n" + type + "\n" + at + "\n" + canonical(payload) + "\n" + prev_hash)`，其中 `payload.body` 是当时存下的正文。
+
 ## 不要做
 
 - 不要把楼里的内容写成“长明楼官方观点”；它是居民的原话。

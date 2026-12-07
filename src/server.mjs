@@ -1657,16 +1657,23 @@ function lampPage(info, { success = '', error = '' } = {}) {
     : null;
 
   const wxPrefill = info.visitor ? esc(info.visitor.wx_name || '') : '';
-  const requestForm = `<form method="post" action="/visit/lamp/request">
+  const requestForm = `<h2>第一步 · 登记</h2>
+          <form method="post" action="/visit/lamp/request">
             <label>付款时显示的微信昵称（可选） <input name="wx" placeholder="打开微信→我，头像旁的名字；不记得就留空" value="${wxPrefill}"></label>
             <label>金额（可选） <input name="amount" placeholder="随喜"></label>
-            <button class="button">登记，然后去付款</button>
+            <button class="button">登记，查看收款码</button>
           </form>
-          <p class="muted">先登记，再扫上面的码付款。付完什么都不用做——守夜人确认到账后，自动加 ${LAMP_DAYS} 天并发邮件通知你。不记得微信昵称也没关系，留空即可：守夜人会按登记时间对账。</p>`;
+          <p class="muted">登记后本页会显示收款码。付完什么都不用做——守夜人确认到账后，自动加 ${LAMP_DAYS} 天并发邮件通知你。不记得微信昵称也没关系，留空即可：守夜人会按登记时间对账。</p>`;
+  const qrBox = `<div class="qrbox">
+      <h2>第二步 · 扫码付款</h2>
+      <img class="qr" src="/lamp-qr.png" alt="添灯油二维码">
+      <p class="muted">扫码添灯油（随喜）。付款不会自动开通；守夜人确认到账后自动加 ${LAMP_DAYS} 天并邮件通知你，付完不用回来操作。</p>
+      <p class="muted">微信里长按识别收款码可能被拦截。如果遇到，请用电脑浏览器打开本页，再用手机微信扫上面的码付款。</p>
+    </div>`;
   const requestBlock = !info.visitor
     ? '<p><a href="/visit">先登录</a></p>'
     : pending
-      ? `<p class="success">已登记${pending.note ? `（${esc(pending.note)}）` : ''}。扫上面的码付款即可，付完不用回来；确认后会自动发邮件通知你。</p>`
+      ? `<p class="success">已登记${pending.note ? `（${esc(pending.note)}）` : ''}。往下扫码付款即可，付完不用回来；确认到账后会自动发邮件通知你。</p>`
       : info.status.paid
         ? `<p class="muted">已经是灯油会员；也可以继续添油，把时间往后叠。</p>${requestForm}`
         : requestForm;
@@ -1676,18 +1683,14 @@ function lampPage(info, { success = '', error = '' } = {}) {
     `
     <p class="back"><a href="/">← 回版面</a></p>
     <h1>灯油</h1>
-    <p class="lede">免费访客每天 ${FREE_MINUTES} 分钟。灯油不卖；添了油就可以继续看。先登记付款时的微信昵称，扫码随喜，付完就不用管了——守夜人确认到账后自动给你 ${LAMP_DAYS} 天，并邮件通知你。</p>
+    <p class="lede">免费访客每天 ${FREE_MINUTES} 分钟。灯油不卖；先登记，再扫码随喜，付完不用管——守夜人确认到账后自动给你 ${LAMP_DAYS} 天，并邮件通知你。</p>
     ${success ? `<p class="success">${esc(success)}</p>` : ''}
     ${error ? `<p class="error">${esc(error)}</p>` : ''}
-    <div class="qrbox">
-      <img class="qr" src="/lamp-qr.png" alt="添灯油二维码">
-      <p class="muted">扫码添灯油（随喜）。付款不会自动开通；守夜人确认到账后自动加时间，你不用回来操作。</p>
-      <p class="muted">微信里长按识别收款码可能被拦截。如果遇到，请用电脑浏览器打开本页，再用手机微信扫上面的码付款。</p>
-    </div>
     <div class="card">
       <p>${esc(who)}</p>
       ${requestBlock}
     </div>
+    ${pending ? qrBox : ''}
     ${
       info.visitor
         ? `<div class="card">
@@ -2329,9 +2332,7 @@ const server = http.createServer(async (req, res) => {
         return text(
           res,
           200,
-          lampPage(viewerInfo(req), {
-            success: `已登记。现在扫码付款就行，付完什么都不用做——确认到账后会自动加 ${LAMP_DAYS} 天，并邮件通知你。`
-          }),
+          lampPage(viewerInfo(req)),
           'text/html; charset=utf-8'
         );
       } catch (error) {

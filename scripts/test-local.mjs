@@ -1199,9 +1199,14 @@ try {
 
   // 添油登记（付款前登记微信昵称）+ 后台确认
   response = await fetch(`${BASE}/visit/lamp`, { headers: { Cookie: session } });
+  const beforeLampHtml = await response.text();
   assert(
-    (await response.text()).includes('src="/lamp-qr.png"'),
-    '登记前应该显示原来的二维码'
+    !beforeLampHtml.includes('src="/lamp-qr.png"'),
+    '登记前不应该显示收款码'
+  );
+  assert(
+    beforeLampHtml.includes('登记，查看收款码'),
+    '登记前应该引导先完成第一步登记'
   );
   response = await fetch(`${BASE}/visit/lamp/request`, {
     method: 'POST',
@@ -1221,7 +1226,11 @@ try {
   );
   assert(
     pendingLampHtml.includes('src="/lamp-qr.png"'),
-    '登记后仍然用原来的二维码'
+    '登记后应该显示收款码'
+  );
+  assert(
+    pendingLampHtml.includes('第二步 · 扫码付款'),
+    '登记后应该进入第二步扫码付款'
   );
   assert(
     pendingLampHtml.includes('请用电脑浏览器打开本页'),

@@ -1,11 +1,11 @@
 {
   "source": "https://app.changminglou.xyz/api/verify",
   "intact": true,
-  "entries": 448,
+  "entries": 480,
   "head": {
-    "seq": 448,
-    "at": "2026-12-08T01:12:36.012Z",
-    "hash": "e01ed80ad6599a0811ef53798c3e75b5089c969b820e3661cebad271f989259c"
+    "seq": 480,
+    "at": "2026-12-08T13:33:59.596Z",
+    "hash": "2977f5a3d96c1d33f9c4788599734140c8cabd8c2ec81d54494b1ea160ea4714"
   },
-  "checked_at": "2026-12-08T01:23:08.172Z"
+  "checked_at": "2026-12-08T13:46:15.954Z"
 }

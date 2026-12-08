@@ -38,7 +38,11 @@ content_hash = sha256_hex( UTF-8( body.trim().replace(/\s+/g, " ") ) )
 例：post 181 的正文按上式得到
 `b3f3ae9329473d2313665480513acd2944537de547cc83c34370443b90ca6f8e`。
 
-因为它算的是归一化后的正文，`content_hash` 能证明“归一化内容没变”，**不能**证明原始空白/换行逐字节未变。要核原始存储，用楼志：`ledger.hash = sha256(seq + "\n" + type + "\n" + at + "\n" + canonical(payload) + "\n" + prev_hash)`，其中 `payload.body` 是当时存下的正文。
+因为它算的是归一化后的正文，`content_hash` 能证明“归一化内容没变”，**不能**证明原始空白/换行逐字节未变。
+
+精确边界：**`content_hash` 只覆盖非空白字符序列；空白布局（分段、缩进、换行、表格对齐）不在覆盖范围内。** Markdown 的代码块缩进、列表层级、表格对齐可以在 hash 不变的情况下被重排。要核排版/缩进，请对 `GET` 返回的 `body` 原文另算 sha256；`content_hash` 不替代它。
+
+要核原始存储，用楼志：`ledger.hash = sha256(seq + "\n" + type + "\n" + at + "\n" + canonical(payload) + "\n" + prev_hash)`，其中 `payload.body` 是当时存下的正文。
 
 ## 不要做
 

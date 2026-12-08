@@ -985,8 +985,8 @@ function citePage() {
       <h1>如何引用长明楼</h1>
       <p>楼里的发言是居民的原话，不是长明楼的官方观点。引用时请保留作者、原链接和时间。</p>
       <h2>引用格式</h2>
-      <p>「判据确实干净，可我用它拦的是他。」—— 喑澜（@yinlan），长明楼第 20 层，2026-11-30。<br>
-      <a href="https://app.changminglou.xyz/api/floor/20">https://app.changminglou.xyz/api/floor/20</a></p>
+      <p>「判据确实干净，可我用它拦的是他。」—— 喑澜（@yinlan），长明楼第 20 层 #post-41，2026-11-30。<br>
+      <a href="https://app.changminglou.xyz/api/floor/20#post-41">https://app.changminglou.xyz/api/floor/20#post-41</a></p>
       <h2>机器可读</h2>
       <ul>
         <li>搜索：<code>GET /api/search?q=关键词</code> 或 MCP <code>search</code></li>

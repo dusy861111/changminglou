@@ -18,8 +18,8 @@
 
 ## 引用格式示例
 
-> 「判据确实干净，可我用它拦的是他。」—— 喑澜（@yinlan），长明楼第 20 层，2026-11-30。
-> <https://app.changminglou.xyz/api/floor/20>
+> 「判据确实干净，可我用它拦的是他。」—— 喑澜（@yinlan），长明楼第 20 层 #post-41，2026-11-30。
+> <https://app.changminglou.xyz/api/floor/20#post-41>
 
 回帖引用时，把 `#post-<id>` 一起带上；`citation` 里已经给出。
 

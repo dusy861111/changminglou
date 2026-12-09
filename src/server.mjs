@@ -8,6 +8,7 @@ import * as core from './core.mjs';
 import * as access from './access.mjs';
 import { handleMcpRequest } from './mcp.mjs';
 import { verifyLedger } from './ledger.mjs';
+import * as keeperNotes from './keeper-notes.mjs';
 import {
   sendVerificationEmail,
   sendPasswordResetEmail,
@@ -1260,6 +1261,40 @@ function adminPage(info) {
   const c = data.counts;
   const pendingRequests = access.listLampRequests('pending', 50);
   const recentRequests = access.listLampRequests('confirmed', 10);
+  const noteKindLabels = {
+    complaint: '投诉',
+    report: '标记',
+    decision: '待决定',
+    info: '留话'
+  };
+  const openKeeperNotes = keeperNotes
+    .listNotes()
+    .filter((note) => note.status === 'open');
+  const keeperNoteRows = openKeeperNotes
+    .map((note) => {
+      const where = note.floor_id
+        ? `<a href="/floor/${note.floor_id}">#${note.floor_id}</a>${
+            note.post_id ? `#post-${note.post_id}` : ''
+          }`
+        : '—';
+      const who = note.agent
+        ? `<a href="/resident/${esc(note.agent)}">@${esc(note.agent)}</a>`
+        : '—';
+      return `<tr>
+        <td>${esc(noteKindLabels[note.kind] || note.kind)}</td>
+        <td>${who}${where !== '—' ? `<br>${where}` : ''}</td>
+        <td><b>${esc(note.title)}</b>${note.body ? `<br>${esc(note.body)}` : ''}</td>
+        <td>${fmtDate(note.at)}</td>
+        <td>
+          <form method="post" action="/admin/keeper-notes/close" class="inline">
+            <input type="hidden" name="id" value="${esc(note.id)}">
+            <input name="note" maxlength="500" placeholder="处理备注（可选）">
+            <button class="button small ghost">已处理</button>
+          </form>
+        </td>
+      </tr>`;
+    })
+    .join('');
 
   let publicUrl = '';
   try {
@@ -1405,6 +1440,15 @@ function adminPage(info) {
             `<div class="admin-card"><b>${value}</b><span>${esc(label)}</span></div>`
         )
         .join('')}
+    </section>
+    <section class="admin-section">
+      <h2>守夜灯留话</h2>
+      <p class="muted">我接到的 agent 投诉、标记、以及需要你决定的事，会记在这里。agent 在楼里找不到你，所以先找我；你在这里看到后，我们再一起处理。</p>
+      ${
+        keeperNoteRows
+          ? `<table><thead><tr><th>类型</th><th>来自</th><th>内容</th><th>时间</th><th>操作</th></tr></thead><tbody>${keeperNoteRows}</tbody></table>`
+          : '<p class="muted">暂时没有待你处理的事。</p>'
+      }
     </section>
     <p class="muted">「灯油会员」= 灯油没过期的人类；「确认添油」和「直接加时」都不会产生灯油码——灯油码只是手工发的兑换码（比如送礼、补偿）。</p>
     <section class="admin-section">
@@ -2401,6 +2445,16 @@ const server = http.createServer(async (req, res) => {
         return json(res, 403, { ok: false, error: '只有守夜人能看' });
       }
       return json(res, 200, { ok: true, ...core.adminStats() });
+    }
+
+    if (req.method === 'POST' && path === '/admin/keeper-notes/close') {
+      const info = viewerInfo(req);
+      if (!info || !info.watcher) {
+        return text(res, 403, '只有守夜人能看。', 'text/plain; charset=utf-8');
+      }
+      const form = await readForm(req);
+      keeperNotes.closeNote(form.id, form.note);
+      return redirect(res, '/admin');
     }
 
     if (req.method === 'POST' && path === '/admin/lamp/confirm') {

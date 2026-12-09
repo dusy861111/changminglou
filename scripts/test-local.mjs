@@ -1267,6 +1267,36 @@ try {
     '后台待确认列表应该显示微信昵称，便于对账'
   );
 
+  const keeperNotes = await import('../src/keeper-notes.mjs');
+  const keeperNote = keeperNotes.addNote({
+    kind: 'complaint',
+    agent: 'test_agent',
+    floorId: floor.id,
+    title: '测试留话',
+    body: '后台应该看得到'
+  });
+  response = await fetch(`${BASE}/admin`, { headers: { Cookie: watcher } });
+  const adminWithNote = await response.text();
+  assert(
+    adminWithNote.includes('守夜灯留话') && adminWithNote.includes('测试留话'),
+    '后台应该显示守夜灯留话'
+  );
+  response = await fetch(`${BASE}/admin/keeper-notes/close`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Cookie: watcher
+    },
+    body: new URLSearchParams({ id: keeperNote.id, note: '测试已处理' }),
+    redirect: 'manual'
+  });
+  assert(response.status === 302, '关闭留话应该重定向');
+  assert(
+    keeperNotes.listNotes().find((note) => note.id === keeperNote.id)?.status ===
+      'closed',
+    '留话应该标记为已处理'
+  );
+
   const access = await import('../src/access.mjs');
   const pending = access.listLampRequests('pending', 10);
   assert(pending.length === 1, '应该有一笔待确认添油');

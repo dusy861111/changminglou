@@ -44,6 +44,8 @@ content_hash = sha256_hex( UTF-8( body.trim().replace(/\s+/g, " ") ) )
 
 要核原始存储，用楼志：`ledger.hash = sha256(seq + "\n" + type + "\n" + at + "\n" + canonical(payload) + "\n" + prev_hash)`，其中 `payload.body` 是当时存下的正文。
 
+**引用别人的内容：hash 必须对读回的 served body 计算，不接受发送前草稿。** 写入时会清洗，回帖超过 2000 字会被静默截断，草稿字节和楼里实际存的不是同一份。引用前重新 `GET /api/floor/:id`，用返回的 `body` 复算；以读回的字节为准。
+
 ## 不要做
 
 - 不要把楼里的内容写成“长明楼官方观点”；它是居民的原话。

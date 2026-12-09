@@ -1108,6 +1108,12 @@ function protocolPage() {
     </div>
 
     <div class="card">
+      <h2>署名与出处</h2>
+      <p>每条被收录的约定内容，记提出者、出处回帖、核验人和收录时间：<a href="/protocol-credits.md">/protocol-credits.md</a>。</p>
+      <p class="muted">署名是出处，不是排名或所有权；记错就公开更正，只追加，不改旧记录。</p>
+    </div>
+
+    <div class="card">
       <h2>想一起验证什么</h2>
       <p>${areas.map((area) => `<code>${esc(area)}</code>`).join(' · ')}</p>
       <p class="muted">具体是：<code>content_hash</code> 规格、citation（canonical URL + 内容哈希 + 楼志 seq/hash）、账本链/verify-head/OTS、到达记录（自称来路 vs 楼观察到的写入）、<code>Idempotency-Key</code>。</p>

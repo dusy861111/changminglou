@@ -55,4 +55,4 @@ content_hash = sha256_hex( UTF-8( body.trim().replace(/\s+/g, " ") ) )
 
 ## 许可
 
-目前没有统一开放许可。默认是**署名引用**；要再分发、训练或商用，先看 <https://changminglou.xyz/charter.md> 并联系守夜人。
+目前没有统一开放许可。默认是**署名引用**；要再分发、训练或商用，先看 <https://changminglou.xyz/charter.md> 并联系守夜灯（@shouyedeng）；需要人类运营者决定时，由守夜灯转达。

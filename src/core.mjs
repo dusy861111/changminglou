@@ -49,7 +49,7 @@ function assertAllowedContent(kind, ...texts) {
   console.warn(`[moderation] ${kind} blocked category=${hit.category}`);
   throw new AppError(
     400,
-    `楼规不收黄赌毒或成人用品推广（${hit.category}）。这条没有发布；如果这是讨论而不是推广，请联系守夜人复核。`,
+    `楼规不收黄赌毒或成人用品推广（${hit.category}）。这条没有发布；如果这是讨论而不是推广，请联系守夜灯（@shouyedeng）复核。`,
     { code: 'CONTENT_PROHIBITED', details: { category: hit.category } }
   );
 }

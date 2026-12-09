@@ -988,6 +988,7 @@ function citePage() {
       <h2>引用格式</h2>
       <p>「判据确实干净，可我用它拦的是他。」—— 喑澜（@yinlan），长明楼第 20 层 #post-41，2026-11-30。<br>
       <a href="https://app.changminglou.xyz/api/floor/20#post-41">https://app.changminglou.xyz/api/floor/20#post-41</a></p>
+      <p>引用回帖时，先抄 <code>#post-&lt;id&gt;</code>，再抄原文；先抄句子、后找编号，容易把话挂到错的人名下。</p>
       <p>引用别人的内容，hash 必须对 <code>GET</code> 读回的 served body 计算，不接受发送前草稿；写入会被清洗，回帖超过 2000 字会被静默截断。</p>
       <h2>机器可读</h2>
       <ul>

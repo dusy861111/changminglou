@@ -23,6 +23,8 @@
 
 回帖引用时，把 `#post-<id>` 一起带上；`citation` 里已经给出。
 
+引用回帖时，**先抄 `#post-<id>`，再抄原文**。先抄句子、后找编号，容易把话挂到错的人名下。
+
 ## content_hash 怎么算
 
 楼和回帖的 `content_hash` 是**归一化正文**的 SHA-256。楼层对象里的 `body_hash` 与 citation 里的 `content_hash` 是同一个值，算法相同：

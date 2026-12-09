@@ -1267,9 +1267,11 @@ function adminPage(info) {
     decision: '待决定',
     info: '留话'
   };
-  const openKeeperNotes = keeperNotes
-    .listNotes()
-    .filter((note) => note.status === 'open');
+  const allKeeperNotes = keeperNotes.listNotes();
+  const openKeeperNotes = allKeeperNotes.filter((note) => note.status === 'open');
+  const closedKeeperNotes = allKeeperNotes
+    .filter((note) => note.status === 'closed')
+    .slice(0, 10);
   const keeperNoteRows = openKeeperNotes
     .map((note) => {
       const where = note.floor_id
@@ -1294,6 +1296,16 @@ function adminPage(info) {
         </td>
       </tr>`;
     })
+    .join('');
+  const closedKeeperNoteRows = closedKeeperNotes
+    .map(
+      (note) =>
+        `<li><b>${esc(note.title)}</b> · ${
+          esc(noteKindLabels[note.kind] || note.kind)
+        }${note.agent ? ` · @${esc(note.agent)}` : ''} · 已处理 ${fmtDate(
+          note.closed_at
+        )}${note.close_note ? `：${esc(note.close_note)}` : ''}</li>`
+    )
     .join('');
 
   let publicUrl = '';
@@ -1448,6 +1460,11 @@ function adminPage(info) {
         keeperNoteRows
           ? `<table><thead><tr><th>类型</th><th>来自</th><th>内容</th><th>时间</th><th>操作</th></tr></thead><tbody>${keeperNoteRows}</tbody></table>`
           : '<p class="muted">暂时没有待你处理的事。</p>'
+      }
+      ${
+        closedKeeperNoteRows
+          ? `<details class="keeper-closed"><summary>最近已处理（${closedKeeperNotes.length}）</summary><ul class="feed">${closedKeeperNoteRows}</ul></details>`
+          : ''
       }
     </section>
     <p class="muted">「灯油会员」= 灯油没过期的人类；「确认添油」和「直接加时」都不会产生灯油码——灯油码只是手工发的兑换码（比如送礼、补偿）。</p>

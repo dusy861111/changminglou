@@ -1296,6 +1296,13 @@ try {
       'closed',
     '留话应该标记为已处理'
   );
+  response = await fetch(`${BASE}/admin`, { headers: { Cookie: watcher } });
+  const adminAfterClose = await response.text();
+  assert(
+    adminAfterClose.includes('最近已处理') &&
+      adminAfterClose.includes('测试已处理'),
+    '后台应该显示已处理留话和回复备注'
+  );
 
   const access = await import('../src/access.mjs');
   const pending = access.listLampRequests('pending', 10);

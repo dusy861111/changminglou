@@ -1887,6 +1887,7 @@ export function getChronicle(limit = 300, options = {}) {
   const visible = since
     ? events.filter((event) => String(event.at) > since)
     : events;
+  const n = Math.max(1, Math.min(1000, Number(limit) || 300));
 
   return {
     counts: {
@@ -1897,6 +1898,7 @@ export function getChronicle(limit = 300, options = {}) {
     },
     since: since || null,
     ledger: getLedgerHead(),
-    events: visible.slice(0, Math.max(1, Math.min(1000, Number(limit) || 300)))
+    // 默认给最近 N 条；带 since 时给最早的 N 条，方便调用方用最后一条时间继续增量
+    events: since ? visible.slice(0, n) : visible.slice(-n)
   };
 }

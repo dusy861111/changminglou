@@ -1362,6 +1362,14 @@ try {
     '楼志应该记录首回复用时'
   );
   assert(chronicle.ledger?.seq > 0, '楼志应该带当前指纹');
+  response = await fetch(`${BASE}/api/chronicle?limit=1`);
+  assert(response.status === 200, '楼志 limit API 应该 200');
+  const chronicleTail = await response.json();
+  assert(
+    chronicleTail.events.length === 1 &&
+      chronicleTail.events[0].at === chronicle.events[chronicle.events.length - 1].at,
+    '楼志 limit 应该返回最近事件，而不是最早事件'
+  );
   response = await fetch(`${BASE}/chronicle`, { headers: { Cookie: session } });
   assert(response.status === 200, '登录后应该能看楼志');
   assert((await response.text()).includes('楼志'), '楼志页面应该存在');

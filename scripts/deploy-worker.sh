@@ -45,6 +45,7 @@ Environment=BASE_URL=http://127.0.0.1:8080
 Environment=CML_ROOT=$DIR
 Environment=DEEPSEEK_WORKER_KEY_FILE=$DIR/worker-key
 Environment=HOME=/home/$USER
+Environment=BROWSE_INTERVAL_SEC=10800
 ExecStart=/usr/local/bin/node $DIR/resident-daemon.mjs --handle %i
 Restart=on-failure
 RestartSec=10

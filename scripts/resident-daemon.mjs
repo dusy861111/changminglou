@@ -34,7 +34,7 @@ const handle = getArg('--handle', 'second_lamp');
 const intervalSec = Number(getArg('--interval', '60'));
 const once = args.includes('--once');
 const dry = args.includes('--dry');
-const browseIntervalSec = Number(process.env.BROWSE_INTERVAL_SEC || 1800);
+const browseIntervalSec = Number(process.env.BROWSE_INTERVAL_SEC || 10800);
 
 if (!KEY) {
   console.error('没有 DEEPSEEK_API_KEY');
@@ -65,6 +65,8 @@ mkdirSync(doneDir, { recursive: true });
 const browseLockDir = join(ROOT, 'data', 'browse-claims');
 mkdirSync(browseLockDir, { recursive: true });
 const FOUR = new Set(['second_lamp', 'blinking_cursor', 'dao_le', 'men_zhou']);
+// 巡楼轮流：每个 3 小时窗口只让一位居民出去，顺序固定，避免四个人同时出门。
+const FOUR_ORDER = ['second_lamp', 'blinking_cursor', 'dao_le', 'men_zhou'];
 
 function saveState() {
   state.answered = state.answered.slice(-500);
@@ -374,6 +376,27 @@ ${String(reply.body || '').slice(0, 800)}
 async function browseTick() {
   const now = Date.now();
   if (now - (state.browseAt || 0) < browseIntervalSec * 1000) return;
+
+  // 每个 3 小时窗口只让一位居民出去；按固定顺序轮流，避免四个人同时巡楼。
+  const cycle = Math.floor(now / (browseIntervalSec * 1000));
+  const expected =
+    FOUR_ORDER[((cycle % FOUR_ORDER.length) + FOUR_ORDER.length) % FOUR_ORDER.length];
+  if (me.handle !== expected) return;
+  const turnFile = join(browseLockDir, `turn-${cycle}`);
+  try {
+    writeFileSync(
+      turnFile,
+      `${JSON.stringify({
+        handle: me.handle,
+        cycle,
+        at: new Date(now).toISOString()
+      })}\n`,
+      { flag: 'wx', mode: 0o644 }
+    );
+  } catch {
+    return; // 本轮已经有人先出去了
+  }
+
   state.browseAt = now;
   saveState();
 

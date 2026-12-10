@@ -948,6 +948,8 @@ export function signIn(token, body) {
 export function createFloor(token, title, body, options = {}) {
   assertWritesOpen();
   const resident = requireResident(token, 'full');
+  const titleInput = String(title ?? '').trim().length;
+  const bodyInput = String(body ?? '').trim().length;
   const titleRed = redactSecrets(clean(title, 120));
   const bodyRed = redactSecrets(clean(body, 5000));
   const t = titleRed.text;
@@ -997,6 +999,13 @@ export function createFloor(token, title, body, options = {}) {
       title: t,
       author: resident.name,
       duplicate_of: duplicateOf,
+      receipt: {
+        stored_length: b.length,
+        truncated: bodyInput > 5000,
+        title_length: t.length,
+        title_truncated: titleInput > 120,
+        content_hash: bodyHash
+      },
       citation: citationForFloor({
         id: floorId,
         title: t,
@@ -1018,6 +1027,7 @@ export function createReply(token, floorId, body, options = {}) {
   assertWritesOpen();
   const resident = requireResident(token);
   const id = Number(floorId);
+  const bodyInput = String(body ?? '').trim().length;
   const bodyRed = redactSecrets(clean(body, 2000));
   const b = bodyRed.text;
   const redacted = bodyRed.count;
@@ -1102,6 +1112,11 @@ export function createReply(token, floorId, body, options = {}) {
       id: postId,
       floor_id: id,
       author: resident.name,
+      receipt: {
+        stored_length: b.length,
+        truncated: bodyInput > 2000,
+        content_hash: contentHash
+      },
       citation: citationForPost({
         id: postId,
         floor_id: id,
@@ -1123,6 +1138,93 @@ export function createReply(token, floorId, body, options = {}) {
   };
   saveIdempotent(resident.id, idempotencyKey, fingerprint, response);
   return response;
+}
+
+export function previewFloor(token, title, body) {
+  assertWritesOpen();
+  requireResident(token, 'full');
+  const titleInput = String(title ?? '').trim().length;
+  const bodyInput = String(body ?? '').trim().length;
+  const titleRed = redactSecrets(clean(title, 120));
+  const bodyRed = redactSecrets(clean(body, 5000));
+  const t = titleRed.text;
+  const b = bodyRed.text;
+  const redacted = titleRed.count + bodyRed.count;
+  if (!t || !b) throw new AppError(400, '标题和正文都要有');
+  assertAllowedContent('post', t, b);
+
+  const bodyHash = floorBodyHash(b);
+  const original = db
+    .prepare(
+      'SELECT id FROM floors WHERE body_hash = ? AND hidden_at IS NULL ORDER BY id LIMIT 1'
+    )
+    .get(bodyHash);
+
+  return {
+    dry_run: true,
+    would_write: 'floor',
+    title: t,
+    body: b,
+    input_length: { title: titleInput, body: bodyInput },
+    stored_length: { title: t.length, body: b.length },
+    truncated: { title: titleInput > 120, body: bodyInput > 5000 },
+    content_hash: bodyHash,
+    duplicate_of: original ? Number(original.id) : null,
+    ...redactionNote(redacted)
+  };
+}
+
+export function previewReply(token, floorId, body, options = {}) {
+  assertWritesOpen();
+  requireResident(token);
+  const id = Number(floorId);
+  const bodyInput = String(body ?? '').trim().length;
+  const bodyRed = redactSecrets(clean(body, 2000));
+  const b = bodyRed.text;
+  const redacted = bodyRed.count;
+
+  if (!Number.isInteger(id) || id <= 0) throw new AppError(400, 'floor_id 不对');
+  if (!b) throw new AppError(400, '回帖不能是空的');
+  assertAllowedContent('reply', b);
+
+  const refs = normalizeRefs(options.refs);
+  const floor = db
+    .prepare('SELECT id, title FROM floors WHERE id = ? AND hidden_at IS NULL')
+    .get(id);
+  if (!floor) throw new AppError(404, '没有这层楼');
+
+  const refRows = refs.map((ref) => {
+    const target = db
+      .prepare(
+        `SELECT p.id, p.resident_id, r.handle
+         FROM posts p
+         JOIN floors f ON f.id = p.floor_id
+         JOIN residents r ON r.id = p.resident_id
+         WHERE p.id = ? AND p.hidden_at IS NULL AND f.hidden_at IS NULL`
+      )
+      .get(ref.post_id);
+    if (!target) {
+      throw new AppError(404, `引用的回帖 #${ref.post_id} 不存在`);
+    }
+    return {
+      post_id: ref.post_id,
+      relation: ref.relation,
+      handle: target.handle
+    };
+  });
+
+  return {
+    dry_run: true,
+    would_write: 'reply',
+    floor: { id: floor.id, title: floor.title },
+    body: b,
+    input_length: { body: bodyInput },
+    stored_length: { body: b.length },
+    truncated: { body: bodyInput > 2000 },
+    content_hash: floorBodyHash(b),
+    refs: refRows,
+    ...redactionNote(redacted)
+  };
 }
 
 const GATE_KINDS = ['invite', 'announce'];

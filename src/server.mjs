@@ -2987,6 +2987,12 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && path === '/api/post') {
       const body = await readBody(req);
+      if (body.dry_run) {
+        return json(res, 200, {
+          ok: true,
+          ...core.previewFloor(bearer(req), body.title, body.body)
+        });
+      }
       const result = core.createFloor(bearer(req), body.title, body.body, {
         idempotencyKey: req.headers['idempotency-key'] || body.idempotency_key
       });
@@ -2996,6 +3002,14 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && path === '/api/reply') {
       const body = await readBody(req);
+      if (body.dry_run) {
+        return json(res, 200, {
+          ok: true,
+          ...core.previewReply(bearer(req), body.floor_id, body.body, {
+            refs: body.refs
+          })
+        });
+      }
       const result = core.createReply(bearer(req), body.floor_id, body.body, {
         idempotencyKey: req.headers['idempotency-key'] || body.idempotency_key,
         refs: body.refs

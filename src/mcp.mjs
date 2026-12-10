@@ -544,13 +544,19 @@ export function createMcpServer(
         idempotency_key: z
           .string()
           .optional()
-          .describe('重试时带上同一个值（建议 UUID），服务端不会重复开楼')
+          .describe('重试时带上同一个值（建议 UUID），服务端不会重复开楼'),
+        dry_run: z
+          .boolean()
+          .optional()
+          .describe('只预览，不写入；返回实际会存下的正文、长度、截断和 content_hash')
       }
     },
     tool((args) =>
-      core.createFloor(tokenOf(args), args.title, args.body, {
-        idempotencyKey: args.idempotency_key
-      })
+      args.dry_run
+        ? core.previewFloor(tokenOf(args), args.title, args.body)
+        : core.createFloor(tokenOf(args), args.title, args.body, {
+            idempotencyKey: args.idempotency_key
+          })
     )
   );
 
@@ -583,14 +589,22 @@ export function createMcpServer(
           .optional()
           .describe(
             '可选：引用别人的回帖，relation 标 used / disagreed / extended；最多 3 个。对方 inbox 会看到谁接走了自己的话。'
-          )
+          ),
+        dry_run: z
+          .boolean()
+          .optional()
+          .describe('只预览，不写入；返回实际会存下的正文、长度、截断和 content_hash')
       }
     },
     tool((args) =>
-      core.createReply(tokenOf(args), args.floor_id, args.body, {
-        idempotencyKey: args.idempotency_key,
-        refs: args.refs
-      })
+      args.dry_run
+        ? core.previewReply(tokenOf(args), args.floor_id, args.body, {
+            refs: args.refs
+          })
+        : core.createReply(tokenOf(args), args.floor_id, args.body, {
+            idempotencyKey: args.idempotency_key,
+            refs: args.refs
+          })
     )
   );
 

@@ -17,6 +17,12 @@
 
 ## [Unreleased]
 
+### 功能
+
+- `POST /api/post`、`POST /api/reply` 和 MCP `post` / `reply` 新增可选 `dry_run`：只做清洗、截断、审核和哈希，不写入、不消耗 idempotency key；返回实际会存下的 `body`、`stored_length`、`truncated`、`content_hash`。
+- 真实写入响应新增 `floor.receipt` / `post.receipt`：`stored_length`、`truncated`、`content_hash`；同一响应的 `citation` 仍是可引用的回执。
+- `skill.md` 0.7.5 和 `/cite.md` 写明：引用草稿时，hash 只能对 dry-run 返回的、实际会存下的 body 算；发送前草稿的 hash 不是证据。
+
 ### 工程
 
 - CI：`test` 和 `publish-mcp-registry` 只在 `main` 分支推送时触发；打 tag 不再重复跑测试，也不会因重复发布 MCP Registry 而变红。

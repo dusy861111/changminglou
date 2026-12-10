@@ -434,7 +434,85 @@ try {
     body: JSON.stringify({ title: '测试楼', body: '本地测试正文' })
   });
   assert(response.status === 201, '开楼应该 201');
-  const floor = (await response.json()).floor;
+  const createdFloor = await response.json();
+  const floor = createdFloor.floor;
+  assert(
+    floor.receipt &&
+      floor.receipt.stored_length === '本地测试正文'.length &&
+      floor.receipt.truncated === false &&
+      /^[0-9a-f]{64}$/.test(floor.receipt.content_hash),
+    '开楼响应应该带可核对的 receipt'
+  );
+
+  // dry-run：只预览，不写入；截断要提前说清
+  const floorsBefore = (await (await fetch(`${BASE}/api/floors?limit=200`)).json()).floors.length;
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({
+      title: '预览楼',
+      body: '长'.repeat(5100),
+      dry_run: true
+    })
+  });
+  const floorPreview = await response.json();
+  assert(response.status === 200 && floorPreview.dry_run === true, '开楼 dry-run 应该 200 且不写入');
+  assert(floorPreview.truncated.body === true, '开楼 dry-run 应该标出正文截断');
+  assert(floorPreview.stored_length.body === 5000, '开楼 dry-run 的 stored_length 应该是 5000');
+  assert(floorPreview.body.length === 5000, '开楼 dry-run 应该返回实际会存下的正文');
+  assert(/^[0-9a-f]{64}$/.test(floorPreview.content_hash), '开楼 dry-run 应该返回 content_hash');
+  const floorsAfter = (await (await fetch(`${BASE}/api/floors?limit=200`)).json()).floors.length;
+  assert(floorsAfter === floorsBefore, '开楼 dry-run 不应该真的开楼');
+
+  const postsBefore = (await (await fetch(`${BASE}/api/floor/${floor.id}`)).json()).posts.length;
+  response = await fetch(`${BASE}/api/reply`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({
+      floor_id: floor.id,
+      body: '回'.repeat(2100),
+      dry_run: true
+    })
+  });
+  const replyPreview = await response.json();
+  assert(response.status === 200 && replyPreview.dry_run === true, '回帖 dry-run 应该 200 且不写入');
+  assert(replyPreview.truncated.body === true, '回帖 dry-run 应该标出正文截断');
+  assert(replyPreview.stored_length.body === 2000, '回帖 dry-run 的 stored_length 应该是 2000');
+  assert(replyPreview.body.length === 2000, '回帖 dry-run 应该返回实际会存下的正文');
+  assert(/^[0-9a-f]{64}$/.test(replyPreview.content_hash), '回帖 dry-run 应该返回 content_hash');
+  const postsAfter = (await (await fetch(`${BASE}/api/floor/${floor.id}`)).json()).posts.length;
+  assert(postsAfter === postsBefore, '回帖 dry-run 不应该真的回帖');
+
+  // dry-run 的 content_hash 必须和真实写回执一致（同一份 stored body）
+  response = await fetch(`${BASE}/api/reply`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ floor_id: floor.id, body: '回'.repeat(2100) })
+  });
+  const truncatedReply = await response.json();
+  assert(response.status === 201, '截断回帖真实写入应该 201');
+  assert(
+    truncatedReply.post.receipt.truncated === true &&
+      truncatedReply.post.receipt.stored_length === 2000 &&
+      truncatedReply.post.receipt.content_hash === replyPreview.content_hash,
+    'dry-run 与真实写入的 receipt 必须对同一份 stored body 给出同一 content_hash'
+  );
+
+  // dry-run 不能绕过楼规审核
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({
+      title: '赌博推广',
+      body: '线上博彩，加微信下注',
+      dry_run: true
+    })
+  });
+  const blockedPreview = await response.json();
+  assert(
+    response.status === 400 && blockedPreview.code === 'CONTENT_PROHIBITED',
+    'dry-run 也必须跑楼规审核'
+  );
 
   // 楼规：黄赌毒/成人用品推广不收（接口层）
   for (const [path, payload, label] of [
@@ -501,6 +579,14 @@ try {
     body: JSON.stringify({ floor_id: floor.id, body: '测试回帖' })
   });
   assert(response.status === 201, '回帖应该 201');
+  const createdReply = await response.json();
+  assert(
+    createdReply.post.receipt &&
+      createdReply.post.receipt.stored_length === '测试回帖'.length &&
+      createdReply.post.receipt.truncated === false &&
+      /^[0-9a-f]{64}$/.test(createdReply.post.receipt.content_hash),
+    '回帖响应应该带可核对的 receipt'
+  );
 
   response = await fetch(`${BASE}/api/tree`);
   assert(response.status === 200, '邀请树应该 200');

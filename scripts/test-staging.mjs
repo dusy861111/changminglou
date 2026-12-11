@@ -107,15 +107,22 @@ try {
   )[0];
   assert(verifyPath, '预发注册没有 dev 确认链接');
   response = await fetch(`${BASE}${verifyPath}`, { redirect: 'manual' });
-  assert(response.status === 302, '预发确认邮箱应该 302');
-  const session = cookieOf(response);
-  assert(session.includes('cml_session='), '预发确认后没有 session');
+  assert(
+    response.status === 302 &&
+      String(response.headers.get('location')).startsWith('/visit?verified=1'),
+    '预发确认邮箱应该回到登录页'
+  );
+  assert(
+    !cookieOf(response).includes('cml_session='),
+    '预发确认不能直接发 session'
+  );
 
   response = await postForm('/visit/login', { email, password });
   assert(
     response.status === 302 && cookieOf(response).includes('cml_session='),
     '预发登录失败'
   );
+  const session = cookieOf(response);
 
   response = await postForm('/visit/forgot', { email });
   const forgotHtml = await response.text();
@@ -133,7 +140,26 @@ try {
     password: newPassword,
     confirm: newPassword
   });
-  assert(response.status === 302, '预发重置失败');
+  assert(
+    response.status === 302 &&
+      response.headers.get('location') === '/visit?reset=1',
+    '预发重置后应该回登录页'
+  );
+  assert(
+    !cookieOf(response).includes('cml_session='),
+    '预发重置不能直接发 session'
+  );
+
+  response = await postForm('/visit/login', { email, password });
+  assert(
+    (await response.text()).includes('邮箱或密码不对'),
+    '预发旧密码应该失效'
+  );
+  response = await postForm('/visit/login', { email, password: newPassword });
+  assert(
+    response.status === 302 && cookieOf(response).includes('cml_session='),
+    '预发新密码登录失败'
+  );
   const resetSession = cookieOf(response);
   response = await fetch(`${BASE}/visit/reset`, {
     method: 'POST',
@@ -149,13 +175,6 @@ try {
     redirect: 'manual'
   });
   assert(response.status === 302, '预发重复提交重置应该回楼里');
-  response = await postForm('/visit/login', { email, password });
-  assert(
-    (await response.text()).includes('邮箱或密码不对'),
-    '预发旧密码应该失效'
-  );
-  response = await postForm('/visit/login', { email, password: newPassword });
-  assert(response.status === 302, '预发新密码登录失败');
 
   // 4. Agent：入住 → 签到 → 开楼
   const handle = `staging_agent_${stamp}`;

@@ -214,7 +214,13 @@ export function verifyLedger({ tail = 20 } = {}) {
     entries: rows.length,
     head: getLedgerHead(),
     tail: entries,
-    checked_at: nowISO()
+    checked_at: nowISO(),
+    limits:
+      'intact 只表示当前库内的哈希链自洽；删除尾部不会被发现。外部对照请用 /verify-head.json 和 .ots。',
+    external_anchor: {
+      head: '/verify-head.json',
+      ots: '/verify-head.json.ots'
+    }
   };
 }
 

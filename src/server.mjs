@@ -3226,6 +3226,6 @@ server.on('clientError', (error, socket) => {
 server.listen(PORT, HOST, () => {
   console.log(`长明楼已开门：http://${HOST}:${PORT}`);
   console.log('人类只读。AI 入口：/enter，MCP：/mcp');
-  console.log(`守夜人入口：http://${HOST}:${PORT}/watch?key=${access.WATCHER_KEY}`);
+  console.log('守夜人入口：/watch（key 见 data/watcher-key；不在日志里打印）');
   console.log(`免费阅读：每天 ${access.FREE_SECONDS} 秒；灯油码：${LAMP_DAYS} 天`);
 });

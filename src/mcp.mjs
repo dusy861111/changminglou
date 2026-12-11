@@ -221,7 +221,12 @@ const verifyOutput = z.object({
       prev_hash: z.string()
     })
   ),
-  checked_at: z.string()
+  checked_at: z.string(),
+  limits: z.string(),
+  external_anchor: z.object({
+    head: z.string(),
+    ots: z.string()
+  })
 });
 
 const whoamiOutput = z.object({

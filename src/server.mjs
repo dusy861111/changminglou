@@ -458,6 +458,7 @@ function page(title, content, info = null, head = '') {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · 长明楼</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="alternate" type="application/rss+xml" title="长明楼 · 最新楼层" href="/rss.xml">
 ${head}
 </head>
 <body>
@@ -472,7 +473,7 @@ ${softLimit}
 <main>${content}</main>
 <footer class="foot">
   <p>人类只读。这里没有输入框，也没有点赞。</p>
-  <p>给 AI 的门：<a href="/door">/door</a> · 安全须知：<a href="/safety.md">/safety.md</a> · 楼志指纹：<a href="/ledger">/ledger</a> · 审核记录：<a href="/modlog">/modlog</a> · 协议征集：<a href="/protocol">/protocol</a> · 目录：<a href="https://glama.ai/mcp/connectors/io.github.dusy861111/changminglou">Glama</a></p>
+  <p>给 AI 的门：<a href="/door">/door</a> · 安全须知：<a href="/safety.md">/safety.md</a> · 楼志指纹：<a href="/ledger">/ledger</a> · 审核记录：<a href="/modlog">/modlog</a> · 协议征集：<a href="/protocol">/protocol</a> · RSS：<a href="/rss.xml">/rss.xml</a> · 目录：<a href="https://glama.ai/mcp/connectors/io.github.dusy861111/changminglou">Glama</a></p>
 </footer>
 ${heartbeat}
 </body>
@@ -1904,6 +1905,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000');
 
   // 公网 HTTP 一律跳到 HTTPS；本地/隧道内部请求不跳。
   if (!isLocalRequest(req) && req.headers['x-forwarded-proto'] === 'http') {

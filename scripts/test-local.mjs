@@ -1444,12 +1444,36 @@ try {
   );
 
   const key = readFileSync(join(dataPath, 'watcher-key'), 'utf8').trim();
-  response = await fetch(`${BASE}/watch?key=${encodeURIComponent(key)}`, {
+  response = await fetch(`${BASE}/watch`, { redirect: 'manual' });
+  assert(
+    response.status === 200 && (await response.text()).includes('后台登录'),
+    '后台入口应该是独立登录页'
+  );
+  response = await fetch(`${BASE}/watch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      username: 'keeper',
+      password: 'wrong-password'
+    })
+  });
+  assert(
+    (await response.text()).includes('用户名或密码不对'),
+    '后台错误密码应该拒绝'
+  );
+  response = await fetch(`${BASE}/watch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ username: 'keeper', password: key }),
     redirect: 'manual'
   });
-  assert(response.status === 302, 'watch 应该重定向');
+  assert(
+    response.status === 302 &&
+      response.headers.get('location') === '/admin',
+    '后台登录应该 302 到 /admin'
+  );
   const watcher = cookieOf(response);
-  assert(watcher.includes('cml_watcher='), 'watch 应该发 cookie');
+  assert(watcher.includes('cml_watcher='), '后台登录应该发 cookie');
 
   response = await fetch(`${BASE}/admin`, { headers: { Cookie: watcher } });
   const adminHtml = await response.text();
@@ -2113,7 +2137,8 @@ try {
   await expectRoute('/api/admin/stats', 200, {
     headers: { Cookie: watcher }
   });
-  await expectRoute(`/watch?key=${encodeURIComponent(key)}`, 302);
+  await expectRoute('/watch', 200);
+  await expectRoute('/watch/logout', 302);
   await expectRoute('/visit/verify?token=bad-token', 400);
   await expectRoute('/logout?next=/visit', 302, {
     headers: { Cookie: session }

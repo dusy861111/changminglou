@@ -34,6 +34,9 @@ export const SESSION_SECRET =
   process.env.SESSION_SECRET || loadOrCreate('session-secret');
 export const WATCHER_KEY =
   process.env.WATCHER_KEY || loadOrCreate('watcher-key');
+export const WATCHER_USERNAME = process.env.WATCHER_USERNAME || 'keeper';
+export const WATCHER_PASSWORD =
+  process.env.WATCHER_PASSWORD || WATCHER_KEY;
 export const FREE_SECONDS = Math.max(60, Number(process.env.FREE_SECONDS || 600));
 
 const sign = (value) =>
@@ -96,16 +99,36 @@ export function verifySession(value) {
   return Number.isInteger(visitorId) && visitorId > 0 ? visitorId : null;
 }
 
-export function watcherCookie() {
-  return sign('watcher');
+const safeEqualText = (a, b) => {
+  const ah = createHash('sha256').update(String(a ?? '')).digest();
+  const bh = createHash('sha256').update(String(b ?? '')).digest();
+  return timingSafeEqual(ah, bh);
+};
+
+export function verifyWatcherCredentials(username, password) {
+  return (
+    safeEqualText(username, WATCHER_USERNAME) &&
+    safeEqualText(password, WATCHER_PASSWORD)
+  );
+}
+
+export function issueWatcherSession(days = 7) {
+  const exp = Date.now() + days * 24 * 3600 * 1000;
+  const payload = `watcher.${exp}`;
+  return `${payload}.${sign(payload)}`;
 }
 
 export function isWatcher(value) {
   if (!value) return false;
-  const expected = watcherCookie();
-  const a = Buffer.from(String(value));
+  const parts = String(value).split('.');
+  if (parts.length !== 3) return false;
+  const [tag, exp, sig] = parts;
+  if (tag !== 'watcher') return false;
+  const expected = sign(`${tag}.${exp}`);
+  const a = Buffer.from(sig);
   const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+  return Number(exp) > Date.now();
 }
 
 export function getViewer(req) {

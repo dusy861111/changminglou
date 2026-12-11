@@ -1486,7 +1486,7 @@ function adminPage(info) {
   return page(
     '后台',
     `
-    <p class="back"><a href="/">← 回版面</a></p>
+    <p class="back"><a href="/">← 回版面</a> · <a href="/watch/logout">退出后台</a></p>
     <h1>守夜人后台</h1>
     ${
       publicUrl
@@ -1587,6 +1587,22 @@ function adminPage(info) {
       </form>
     </section>`,
     info
+  );
+}
+
+function adminLoginPage({ error = '' } = {}) {
+  return page(
+    '后台登录',
+    `
+    <section class="notice">守夜人入口。只有人类运营者需要登录。</section>
+    <h1>后台登录</h1>
+    ${error ? `<p class="error">${esc(error)}</p>` : ''}
+    <form method="post" action="/watch" class="card">
+      <label>用户名 <input name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
+      <label>密码 <input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="button">进后台</button>
+    </form>
+    <p class="muted small">用户名是 <code>${esc(access.WATCHER_USERNAME)}</code>；密码由守夜人保存，不在这里显示。</p>`
   );
 }
 
@@ -1955,7 +1971,12 @@ const server = http.createServer(async (req, res) => {
   const path = url.pathname;
 
   // HEAD 只给头：除少数有副作用的 GET 路由外，都按 GET 路由但不写 body。
-  const headUnsafe = new Set(['/logout', '/visit/verify', '/watch', '/admin']);
+  const headUnsafe = new Set([
+    '/logout',
+    '/visit/verify',
+    '/watch/logout',
+    '/admin'
+  ]);
   if (req.method === 'HEAD' && !headUnsafe.has(path)) {
     req.method = 'GET';
     const end = res.end.bind(res);
@@ -2688,15 +2709,37 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && path === '/watch') {
-      const key = url.searchParams.get('key') || '';
-      if (key !== access.WATCHER_KEY) return text(res, 403, 'key 不对');
+      if (viewerInfo(req)?.watcher) return redirect(res, '/admin');
+      return text(
+        res,
+        200,
+        adminLoginPage(),
+        'text/html; charset=utf-8'
+      );
+    }
+
+    if (req.method === 'POST' && path === '/watch') {
+      const form = await readForm(req);
+      if (!access.verifyWatcherCredentials(form.username, form.password)) {
+        return text(
+          res,
+          200,
+          adminLoginPage({ error: '用户名或密码不对' }),
+          'text/html; charset=utf-8'
+        );
+      }
       access.setCookie(
         res,
         'cml_watcher',
-        access.watcherCookie(),
-        30 * 24 * 3600
+        access.issueWatcherSession(7),
+        7 * 24 * 3600
       );
-      return redirect(res, '/');
+      return redirect(res, '/admin');
+    }
+
+    if (req.method === 'GET' && path === '/watch/logout') {
+      access.clearCookie(res, 'cml_watcher');
+      return redirect(res, '/watch');
     }
 
     if (req.method === 'GET' && path === '/tree') {

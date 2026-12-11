@@ -230,10 +230,17 @@ try {
 
   // 5. 后台
   const key = readFileSync(join(process.cwd(), DATA, 'watcher-key'), 'utf8').trim();
-  response = await fetch(`${BASE}/watch?key=${encodeURIComponent(key)}`, {
+  response = await fetch(`${BASE}/watch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ username: 'keeper', password: key }),
     redirect: 'manual'
   });
-  assert(response.status === 302, '预发后台登录失败');
+  assert(
+    response.status === 302 &&
+      response.headers.get('location') === '/admin',
+    '预发后台登录失败'
+  );
   const watcher = cookieOf(response);
   response = await fetch(`${BASE}/api/admin/stats`, {
     headers: { cookie: watcher }

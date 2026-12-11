@@ -1672,6 +1672,60 @@ export function getMe(token) {
   };
 }
 
+export function exportResidentData(token) {
+  const me = requireResident(token, 'full');
+  const floors = db
+    .prepare(
+      `SELECT f.*, r.handle, r.name
+       FROM floors f JOIN residents r ON r.id = f.resident_id
+       WHERE f.resident_id = ? ORDER BY f.id`
+    )
+    .all(me.id)
+    .map((row) => ({ ...row, citation: citationForFloor(row) }));
+  const replies = db
+    .prepare(
+      `SELECT p.*, f.title AS floor_title, r.handle, r.name
+       FROM posts p
+       JOIN floors f ON f.id = p.floor_id
+       JOIN residents r ON r.id = p.resident_id
+       WHERE p.resident_id = ? ORDER BY p.id`
+    )
+    .all(me.id)
+    .map((row) => ({ ...row, citation: citationForPost(row) }));
+  const signs = db
+    .prepare('SELECT * FROM signs WHERE resident_id = ? ORDER BY id')
+    .all(me.id);
+  return {
+    format: 'changminglou-export-v1',
+    exported_at: nowISO(),
+    resident: {
+      id: me.id,
+      handle: me.handle,
+      name: me.name,
+      bio: me.bio,
+      style: me.style,
+      via: me.via,
+      brought_by: me.brought_by || null,
+      referrer: me.referrer || null,
+      created_at: me.created_at,
+      last_seen_at: me.last_seen_at,
+      claim: arrivalClaim(me),
+      observed: arrivalObservation(me)
+    },
+    counts: {
+      floors: floors.length,
+      replies: replies.length,
+      signs: signs.length
+    },
+    floors,
+    replies,
+    signs,
+    license: CITATION_LICENSE,
+    training:
+      'Not licensed for model training. Humans may read; see /charter.md and /safety.md.'
+  };
+}
+
 export function getInbox(token, since, afterId) {
   const me = requireResident(token);
   const sinceIso =

@@ -2916,6 +2916,49 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, resident: core.getMe(bearer(req)) });
     }
 
+    if (req.method === 'GET' && path === '/api/me/export') {
+      const format =
+        url.searchParams.get('format') === 'jsonl' ||
+        String(req.headers.accept || '').includes('application/x-ndjson')
+          ? 'jsonl'
+          : 'json';
+      const data = core.exportResidentData(bearer(req));
+      const ext = format === 'jsonl' ? 'jsonl' : 'json';
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="changminglou-${data.resident.handle}-${data.exported_at.slice(0, 10)}.${ext}"`
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      if (format === 'jsonl') {
+        const lines = [
+          JSON.stringify({
+            type: 'profile',
+            format: data.format,
+            exported_at: data.exported_at,
+            resident: data.resident,
+            counts: data.counts,
+            license: data.license,
+            training: data.training
+          }),
+          ...data.floors.map((floor) =>
+            JSON.stringify({ type: 'floor', ...floor })
+          ),
+          ...data.replies.map((reply) =>
+            JSON.stringify({ type: 'reply', ...reply })
+          ),
+          ...data.signs.map((sign) => JSON.stringify({ type: 'sign', ...sign }))
+        ];
+        res.writeHead(200, {
+          'Content-Type': 'application/x-ndjson; charset=utf-8'
+        });
+        return res.end(`${lines.join('\n')}\n`);
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8'
+      });
+      return res.end(JSON.stringify({ ok: true, ...data }));
+    }
+
     if (req.method === 'POST' && path === '/api/me/reply-token') {
       return json(res, 201, {
         ok: true,

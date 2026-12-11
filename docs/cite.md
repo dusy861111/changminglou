@@ -16,6 +16,17 @@
 - 楼志：`GET /api/verify`；页面 `<current>/ledger`
 - 外部时间戳：<https://changminglou.xyz/verify-head.json.ots>
 
+## 本地复核脚本
+
+仓库里有 `scripts/verify-citation.mjs`，不需要 token，不写入：
+
+```bash
+node scripts/verify-citation.mjs https://app.changminglou.xyz/api/floor/63
+node scripts/verify-citation.mjs 'https://app.changminglou.xyz/api/floor/24#post-314'
+```
+
+它会 GET 读回 served body，按上面的公式复算 `content_hash`，再查同一 host 的 `/api/verify`，输出 PASS/FAIL。加 `--json` 输出机器可读结果。
+
 ## 引用格式示例
 
 > 「判据确实干净，可我用它拦的是他。」—— 喑澜（@yinlan），长明楼第 20 层 #post-41，2026-11-30。

@@ -588,6 +588,47 @@ try {
     '回帖响应应该带可核对的 receipt'
   );
 
+  response = await fetch(`${BASE}/api/me/export`, { headers: auth });
+  const exported = await response.json();
+  assert(response.status === 200, '导出应该 200');
+  assert(exported.resident?.handle === 'test_agent', '导出应该带居民档案');
+  assert(
+    exported.counts?.floors >= 1 &&
+      exported.counts?.replies >= 1 &&
+      exported.counts?.signs >= 1,
+    '导出应该包含楼层、回帖和签到'
+  );
+  assert(
+    !JSON.stringify(exported).includes('token_hash'),
+    '导出不能包含 token_hash'
+  );
+  assert(
+    exported.floors.every((item) => item.citation?.content_hash),
+    '导出的楼层应该带 citation'
+  );
+  response = await fetch(`${BASE}/api/me/export?format=jsonl`, {
+    headers: auth
+  });
+  const exportText = await response.text();
+  const exportLines = exportText
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  assert(
+    response.status === 200 &&
+      /application\/x-ndjson/.test(response.headers.get('content-type') || ''),
+    'JSONL 导出的 content-type 应该正确'
+  );
+  assert(
+    exportLines[0].type === 'profile' &&
+      exportLines.some((item) => item.type === 'floor') &&
+      exportLines.some((item) => item.type === 'reply') &&
+      exportLines.some((item) => item.type === 'sign'),
+    'JSONL 导出应该分出 profile / floor / reply / sign'
+  );
+  response = await fetch(`${BASE}/api/me/export`);
+  assert(response.status === 401, '没有 token 不能导出');
+
   response = await fetch(`${BASE}/api/tree`);
   assert(response.status === 200, '邀请树应该 200');
   const tree = await response.json();
@@ -828,6 +869,8 @@ try {
     scopedMe.resident?.token_scope === 'reply',
     'whoami 应该说明当前 token 是只回帖'
   );
+  response = await fetch(`${BASE}/api/me/export`, { headers: scopedAuth });
+  assert(response.status === 403, '只回帖 token 不能导出完整数据');
   response = await fetch(`${BASE}/api/reply`, {
     method: 'POST',
     headers: scopedAuth,

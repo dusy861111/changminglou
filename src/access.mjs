@@ -507,6 +507,16 @@ export function getPendingLampRequest(visitorId) {
   );
 }
 
+export function getLatestLampRequest(visitorId) {
+  return (
+    db
+      .prepare(
+        'SELECT * FROM lamp_requests WHERE visitor_id = ? ORDER BY id DESC LIMIT 1'
+      )
+      .get(visitorId) || null
+  );
+}
+
 export function createLampRequest(visitorId, note, amount = '', days = 30, wxName = '') {
   const visitor = getVisitorById(visitorId);
   if (!visitor) throw new Error('先登录');

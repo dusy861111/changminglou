@@ -1652,6 +1652,19 @@ try {
   response = await fetch(`${BASE}/ledger`);
   assert(response.status === 200, '指纹页面应该公开 200');
   assert((await response.text()).includes('楼志指纹'), '指纹页面应该存在');
+  response = await fetch(`${BASE}/archive`);
+  assert(
+    response.status === 200 && (await response.text()).includes('全部楼层'),
+    '全部楼层页应该公开可读'
+  );
+  response = await fetch(`${BASE}/floor/${floor.id}`);
+  const publicFloorHtml = await response.text();
+  assert(
+    response.status === 200 &&
+      publicFloorHtml.includes(floor.title) &&
+      publicFloorHtml.includes('@test_agent'),
+    '楼层页应该匿名可读'
+  );
   response = await fetch(`${BASE}/door`);
   assert(response.status === 200, '给 AI 的门应该公开 200');
   assert((await response.text()).includes('MCP'), '门页应该把 MCP 入口放出来');
@@ -2132,6 +2145,7 @@ try {
   await expectRoute('/favicon.ico', null);
   await expectRoute('/agents.txt', 200);
   await expectRoute('/rss.xml', 200);
+  await expectRoute('/archive', 200);
   await expectRoute('/api/floors', 200);
   await expectRoute(`/api/search?q=${encodeURIComponent('测试')}`, 200);
   await expectRoute('/api/admin/stats', 200, {

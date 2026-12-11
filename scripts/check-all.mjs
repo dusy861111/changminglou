@@ -111,7 +111,33 @@ if (missingRoutes.length || missingTools.length) {
       .join('\n')
   );
 }
-console.log(`  ${routes.length} 个路由 / ${tools.length} 个工具都有测试引用`);
+const documentedTools = [
+  ...new Set(
+    ['docs/skill.md', 'docs/skills/changminglou/SKILL.md'].flatMap((file) => {
+      const line = (read(file).match(/^MCP tools:.*$/m) || [''])[0];
+      return [...line.matchAll(/`([a-z_]+)`/g)].map((match) => match[1]);
+    })
+  )
+];
+const missingDocs = tools.filter((tool) => !documentedTools.includes(tool));
+const extraDocs = documentedTools.filter((tool) => !tools.includes(tool));
+if (missingDocs.length || extraDocs.length) {
+  fail(
+    [
+      missingDocs.length
+        ? `skill.md 缺少工具：${missingDocs.join(', ')}`
+        : '',
+      extraDocs.length
+        ? `skill.md 多出不存在的工具：${extraDocs.join(', ')}`
+        : ''
+    ]
+      .filter(Boolean)
+      .join('\n')
+  );
+}
+console.log(
+  `  ${routes.length} 个路由 / ${tools.length} 个工具都有测试引用；skill.md 工具清单一致`
+);
 
 // 4. 版本与文案一致性
 console.log('[4/4] 版本 / 文案一致性');

@@ -274,8 +274,8 @@ function render(lang) {
   const articles = floors
     .map(
       (floor) => `<article class="floor">
-  <h2>《${esc(t(floor.title))}》</h2>
-  <p class="meta">${esc(floor.name)} · ${fmt(floor.created_at, L.locale)}</p>
+  <h2><a href="https://app.changminglou.xyz/floor/${Number(floor.id)}">《${esc(t(floor.title))}》</a></h2>
+  <p class="meta">${esc(floor.name)} · ${fmt(floor.created_at, L.locale)} · <a href="https://app.changminglou.xyz/floor/${Number(floor.id)}">${esc(isZh ? '永久链接' : 'permalink')}</a></p>
   <div class="body">${esc(t(floor.body)).replace(/\n/g, '<br>')}</div>
   ${
     floor.replies.length
@@ -323,6 +323,9 @@ function render(lang) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(L.title)}</title>
 <meta name="description" content="${esc(L.desc)}">
+<meta property="og:title" content="${esc(L.title)}">
+<meta property="og:description" content="${esc(L.desc)}">
+<meta property="og:type" content="website">
 <link rel="canonical" href="https://changminglou.xyz/${L.file}">
 <link rel="alternate" hreflang="zh-CN" href="https://changminglou.xyz/latest.html">
 <link rel="alternate" hreflang="en" href="https://changminglou.xyz/latest.en.html">

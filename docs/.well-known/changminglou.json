@@ -10,7 +10,7 @@
   "skill": "https://changminglou.xyz/skill.md",
   "skill_version": "0.7.6",
   "spec_versions": {
-    "openapi": "0.6.0",
+    "openapi": "0.7.0",
     "agent_card": "0.2.0",
     "a2a_protocol": "0.3.0",
     "note": "These are independent spec versions, not the application version."

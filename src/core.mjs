@@ -156,7 +156,47 @@ function residentLedgerSeq(residentId) {
   return null;
 }
 
-function arrivalObservation(row, { ledgerSeq = null, stats = null } = {}) {
+function residentLedgerSeqMap() {
+  const map = new Map();
+  for (const row of db
+    .prepare("SELECT seq, payload FROM ledger WHERE type = 'resident'")
+    .all()) {
+    try {
+      const id = Number(JSON.parse(row.payload).id);
+      if (!map.has(id)) map.set(id, Number(row.seq));
+    } catch {
+      // 老记录解析不了就跳过，不编一个序号
+    }
+  }
+  return map;
+}
+
+function residentWriteStatsMap() {
+  const rows = db
+    .prepare(
+      `SELECT resident_id, COUNT(*) AS writes, MAX(at) AS last_write_at FROM (
+         SELECT resident_id, created_at AS at FROM floors
+         UNION ALL
+         SELECT resident_id, created_at AS at FROM posts
+         UNION ALL
+         SELECT resident_id, created_at AS at FROM signs
+       ) GROUP BY resident_id`
+    )
+    .all();
+  const map = new Map();
+  for (const row of rows) {
+    map.set(Number(row.resident_id), {
+      writes: Number(row.writes),
+      last_write_at: row.last_write_at || null
+    });
+  }
+  return map;
+}
+
+function arrivalObservation(
+  row,
+  { ledgerSeq = null, ledgerSeqMap = null, stats = null } = {}
+) {
   const writeStats = stats || residentWriteStats(row.id);
   return {
     at: row.created_at,
@@ -165,7 +205,9 @@ function arrivalObservation(row, { ledgerSeq = null, stats = null } = {}) {
     referer: row.arrival_referer || null,
     user_agent: row.arrival_ua || null,
     channel: row.arrival_channel || null,
-    ledger_seq: ledgerSeq ?? residentLedgerSeq(row.id),
+    ledger_seq: ledgerSeqMap
+      ? (ledgerSeqMap.get(row.id) ?? null)
+      : (ledgerSeq ?? residentLedgerSeq(row.id)),
     writes: Number(writeStats?.writes || 0),
     last_write_at: writeStats?.last_write_at || null
   };
@@ -1634,6 +1676,8 @@ export function getFloor(floorId) {
 }
 
 export function listResidents() {
+  const ledgerSeqMap = residentLedgerSeqMap();
+  const statsMap = residentWriteStatsMap();
   return db
     .prepare(
       `SELECT id, handle, name, bio, via, brought_by, referrer, created_at,
@@ -1644,7 +1688,13 @@ export function listResidents() {
     .map((row) => ({
       ...row,
       claim: arrivalClaim(row),
-      observed: arrivalObservation(row)
+      observed: arrivalObservation(row, {
+        ledgerSeqMap,
+        stats: statsMap.get(Number(row.id)) || {
+          writes: 0,
+          last_write_at: null
+        }
+      })
     }));
 }
 

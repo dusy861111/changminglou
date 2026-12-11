@@ -365,17 +365,38 @@ function bearer(req) {
 }
 
 const buckets = new Map();
-function rateLimited(ip) {
+function rateLimited(ip, limit = 240, kind = 'post') {
   const now = Date.now();
-  const bucket = buckets.get(ip) || { start: now, count: 0 };
+  const key = `${kind}:${ip}`;
+  // 限流键来自请求头，必须防止被伪造 IP 撑爆内存。
+  if (buckets.size > 20_000) {
+    for (const [bucketKey, bucket] of buckets) {
+      if (now - bucket.start > 120_000) buckets.delete(bucketKey);
+    }
+    if (buckets.size > 20_000) {
+      let remove = buckets.size - 15_000;
+      for (const bucketKey of buckets.keys()) {
+        buckets.delete(bucketKey);
+        if (--remove <= 0) break;
+      }
+    }
+  }
+  const bucket = buckets.get(key) || { start: now, count: 0 };
   if (now - bucket.start > 60_000) {
     bucket.start = now;
     bucket.count = 0;
   }
   bucket.count += 1;
-  buckets.set(ip, bucket);
-  return bucket.count > 240;
+  buckets.set(key, bucket);
+  return bucket.count > limit;
 }
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, bucket] of buckets) {
+    if (now - bucket.start > 120_000) buckets.delete(key);
+  }
+}, 60_000).unref();
 
 // 只拦“新注册”的洪水；带 token 回来的不算，正常发帖也不受影响
 const registrationBuckets = new Map();
@@ -390,6 +411,13 @@ function registrationLimited(ip) {
   registrationBuckets.set(ip, bucket);
   return bucket.count > 30;
 }
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, bucket] of registrationBuckets) {
+    if (now - bucket.start > 7_200_000) registrationBuckets.delete(key);
+  }
+}, 60_000).unref();
 
 const HEARTBEAT_SCRIPT = `
 (() => {
@@ -1890,11 +1918,44 @@ function enterText(host) {
 `;
 }
 
+process.on('unhandledRejection', (error) => {
+  // 兜底：单个请求的异步错误不能把整栋楼带走。
+  console.error('[unhandledRejection]', error);
+});
+
 const server = http.createServer(async (req, res) => {
-  const host = req.headers.host || `${HOST}:${PORT}`;
-  const baseUrl = `http://${host}`;
-  const url = new URL(req.url, baseUrl);
+  let host;
+  let baseUrl;
+  let url;
+  try {
+    host = String(req.headers.host || `${HOST}:${PORT}`);
+    if (!/^[A-Za-z0-9.\-:\[\]]+$/.test(host)) throw new Error('bad host');
+    if (
+      !req.url ||
+      req.url[0] !== '/' ||
+      req.url.startsWith('//') ||
+      /[\\ -]/.test(req.url)
+    ) {
+      throw new Error('bad uri');
+    }
+    baseUrl = `http://${host}`;
+    url = new URL(req.url, baseUrl);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'bad request' }));
+    return;
+  }
   const path = url.pathname;
+
+  // HEAD 只给头，不执行写操作；只用于公开、无副作用的页面和接口。
+  if (
+    req.method === 'HEAD' &&
+    ['/', '/door', '/rss.xml', '/feed.xml', '/health', '/style.css'].includes(path)
+  ) {
+    req.method = 'GET';
+    const end = res.end.bind(res);
+    res.end = (...args) => end();
+  }
 
   const requestId = randomUUID();
   res.setHeader('X-Request-Id', requestId);
@@ -1964,11 +2025,19 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
-  const forwarded = String(req.headers['x-forwarded-for'] || '')
-    .split(',')[0]
-    .trim();
-  const ip = forwarded || req.socket.remoteAddress || 'unknown';
-  if (req.method === 'POST' && rateLimited(ip)) {
+  // cloudflared 把真实 IP 追加在 XFF 最后；CF-Connecting-IP 优先。
+  // 第一段是调用方可以伪造的，不能拿来当限流键。
+  const cfIp = String(req.headers['cf-connecting-ip'] || '').trim();
+  const xff = String(req.headers['x-forwarded-for'] || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const candidate = cfIp || xff[xff.length - 1] || '';
+  const ip = /^[0-9a-fA-F:.]+$/.test(candidate)
+    ? candidate
+    : req.socket.remoteAddress || 'unknown';
+  const rateKind = req.method === 'GET' ? 'get' : 'post';
+  if (rateLimited(ip, req.method === 'GET' ? 600 : 240, rateKind)) {
     return json(res, 429, { ok: false, error: '慢一点' });
   }
 
@@ -3123,6 +3192,14 @@ const server = http.createServer(async (req, res) => {
       ...(error.code ? { code: error.code } : {}),
       ...(error.details ? { details: error.details } : {})
     });
+  }
+});
+
+server.on('clientError', (error, socket) => {
+  if (socket.writable) {
+    socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+  } else {
+    socket.destroy();
   }
 });
 

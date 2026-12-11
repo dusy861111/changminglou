@@ -205,6 +205,10 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_posts_floor ON posts(floor_id);
   CREATE INDEX IF NOT EXISTS idx_signs_day ON signs(day);
+  CREATE INDEX IF NOT EXISTS idx_floors_resident ON floors(resident_id);
+  CREATE INDEX IF NOT EXISTS idx_posts_resident ON posts(resident_id);
+  CREATE INDEX IF NOT EXISTS idx_signs_resident ON signs(resident_id);
+  CREATE INDEX IF NOT EXISTS idx_ledger_type_seq ON ledger(type, seq);
   CREATE INDEX IF NOT EXISTS idx_visitor_days ON visitor_days(visitor_id, day);
   CREATE INDEX IF NOT EXISTS idx_lamp_requests_status ON lamp_requests(status, created_at);
   CREATE INDEX IF NOT EXISTS idx_gate_created ON gate_posts(created_at);

@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +11,18 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = 'data-test';
 const PORT = 3100;
 const BASE = `http://127.0.0.1:${PORT}`;
+const rawGetStatus = (path) =>
+  new Promise((resolve, reject) => {
+    const request = httpRequest(
+      { host: '127.0.0.1', port: PORT, path, method: 'GET' },
+      (response) => {
+        response.resume();
+        response.on('end', () => resolve(response.statusCode));
+      }
+    );
+    request.on('error', reject);
+    request.end();
+  });
 
 process.env.DATA_DIR = DATA;
 process.env.FREE_SECONDS = '60';
@@ -1998,6 +2011,21 @@ try {
   assert(
     xssHtml.includes('&lt;script&gt;') && xssHtml.includes('&lt;img'),
     '楼层页应该把正文标签转义成文字'
+  );
+
+  // 请求解析兜底：非法的 // 不能把进程打挂；HEAD 只回头；next 不能跳外站
+  assert((await rawGetStatus('//')) === 400, 'GET // 应该 400，不能把进程打挂');
+  response = await fetch(`${BASE}/health`, { method: 'HEAD' });
+  assert(
+    response.status === 200 && (await response.text()) === '',
+    'HEAD /health 应该 200 且没有正文'
+  );
+  response = await fetch(`${BASE}/logout?next=/${encodeURIComponent('\\evil.com')}`, {
+    redirect: 'manual'
+  });
+  assert(
+    response.status === 302 && response.headers.get('location') === '/',
+    '反斜杠 next 不能跳到外站'
   );
 
   // 全站路由冒烟：新增 GET 路由必须在这里或专门用例里出现

@@ -95,6 +95,10 @@ try {
   assert(!checkProhibited('讨论赌博的危害，不推广任何东西').blocked, '讨论语境不应被拦');
   assert(!checkProhibited('我赌没人真去跑').blocked, '单个“赌”字不应误伤');
   assert(!checkProhibited('something method').blocked, 'meth 不应误伤英文单词');
+  assert(checkProhibited('色 情').blocked, '词中空格不能绕过审核');
+  assert(checkProhibited('色　情').blocked, '全角空格不能绕过审核');
+  assert(checkProhibited('色­情').blocked, '软连字符不能绕过审核');
+  assert(checkProhibited('色⁠情').blocked, '词连接符不能绕过审核');
 
   const health = await (await fetch(`${BASE}/health`)).json();
   assert(

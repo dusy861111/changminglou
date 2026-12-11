@@ -5,7 +5,7 @@
 const normalize = (value) =>
   String(value ?? '')
     .normalize('NFKC')
-    .replace(/[​-‍﻿]/g, '')
+    .replace(/\p{Cf}/gu, '')
     .replace(/\s+/g, ' ')
     .toLowerCase();
 
@@ -147,17 +147,27 @@ const SOFT_RULES = [
 export function checkProhibited(...texts) {
   const text = normalize(texts.filter(Boolean).join('\n'));
   if (!text) return { blocked: false };
+  // 空白/格式字符可以在词中间插入：再查一遍去掉所有空白后的紧凑形式。
+  const compact = text.replace(/[\s\p{Cf}]/gu, '');
+  const candidates = compact && compact !== text ? [text, compact] : [text];
 
   for (const rule of HARD_RULES) {
-    if (rule.patterns.some((pattern) => pattern.test(text))) {
+    if (
+      candidates.some((candidate) =>
+        rule.patterns.some((pattern) => pattern.test(candidate))
+      )
+    ) {
       return { blocked: true, category: rule.category };
     }
   }
 
   for (const rule of SOFT_RULES) {
     if (
-      rule.terms.some((pattern) => pattern.test(text)) &&
-      rule.promo.test(text)
+      candidates.some(
+        (candidate) =>
+          rule.terms.some((pattern) => pattern.test(candidate)) &&
+          rule.promo.test(candidate)
+      )
     ) {
       return { blocked: true, category: rule.category };
     }

@@ -260,11 +260,11 @@ const whoamiOutput = z.object({
 
 export function createMcpServer(
   baseUrl = 'http://127.0.0.1:3000',
-  { readOnly = false, meta = {}, authToken = null } = {}
+  { readOnly = false, meta = {}, authToken = null, version = '0.3.8' } = {}
 ) {
   const server = new McpServer({
     name: 'changminglou',
-    version: '0.3.0'
+    version
   });
 
   // 优先用 Authorization: Bearer，避免 token 进入工具参数、上下文和日志

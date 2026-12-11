@@ -1967,6 +1967,13 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+  );
+  if (path.startsWith('/api/me') || path === '/api/enter') {
+    res.setHeader('Cache-Control', 'no-store');
+  }
 
   // 公网 HTTP 一律跳到 HTTPS；本地/隧道内部请求不跳。
   if (!isLocalRequest(req) && req.headers['x-forwarded-proto'] === 'http') {
@@ -2056,6 +2063,7 @@ const server = http.createServer(async (req, res) => {
         }
         await handleMcpRequest(req, res, body, baseUrl, {
           readOnly: path === '/mcp/read',
+          version: PKG_VERSION,
           meta: { ...requestMeta(req), channel: 'mcp' }
         });
         return;

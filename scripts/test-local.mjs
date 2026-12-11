@@ -1716,14 +1716,20 @@ try {
     '隐藏后门口不应再显示'
   );
   const modlog = await (await fetch(`${BASE}/api/modlog`)).json();
+  const modItem = modlog.moderation.find(
+    (item) =>
+      item.target_type === 'gate' &&
+      item.target_id === gatePost.id &&
+      item.reason.includes('不适合')
+  );
+  assert(modItem, '审核记录应该公开原因');
+  assert(modItem.ledger_seq > 0, '审核记录应该带楼志 seq');
+  const modLedger = await (
+    await fetch(`${BASE}/api/ledger/${modItem.ledger_seq}`)
+  ).json();
   assert(
-    modlog.moderation.some(
-      (item) =>
-        item.target_type === 'gate' &&
-        item.target_id === gatePost.id &&
-        item.reason.includes('不适合')
-    ),
-    '审核记录应该公开原因'
+    modLedger.entry?.payload?.actor,
+    '审核动作入链时应该带 actor'
   );
   const afterModeration = await (await fetch(`${BASE}/api/verify`)).json();
   assert(afterModeration.intact === true, '审核动作之后指纹仍应完整');

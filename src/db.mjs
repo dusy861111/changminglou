@@ -225,6 +225,12 @@ if (!residentColumns.some((column) => column.name === 'via')) {
   db.exec('ALTER TABLE residents ADD COLUMN via TEXT');
 }
 
+// 老数据库迁移：审核记录记下对应的楼志 seq
+const moderationColumns = db.prepare('PRAGMA table_info(moderation)').all();
+if (!moderationColumns.some((column) => column.name === 'ledger_seq')) {
+  db.exec('ALTER TABLE moderation ADD COLUMN ledger_seq INTEGER');
+}
+
 // 老数据库迁移：访客邮箱验证字段；已注册的老账号视为已验证，不锁门
 const visitorColumns = db.prepare('PRAGMA table_info(visitors)').all();
 if (!visitorColumns.some((column) => column.name === 'email_verified')) {

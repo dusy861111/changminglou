@@ -1494,14 +1494,19 @@ export function moderateContent({
     )
     .run(at, act, type, id, why, title, who);
   const modId = Number(result.lastInsertRowid);
-  appendLedger('moderation', at, {
+  const ledgerEntry = appendLedger('moderation', at, {
     id: modId,
     action: act,
     target_type: type,
     target_id: id,
     reason: why,
-    title
+    title,
+    actor: who
   });
+  db.prepare('UPDATE moderation SET ledger_seq = ? WHERE id = ?').run(
+    ledgerEntry.seq,
+    modId
+  );
 
   return {
     moderation: {
@@ -1512,7 +1517,8 @@ export function moderateContent({
       target_id: id,
       reason: why,
       title,
-      actor: who
+      actor: who,
+      ledger_seq: ledgerEntry.seq
     }
   };
 }
@@ -1521,7 +1527,7 @@ export function listModeration(limit = 100) {
   const n = Math.max(1, Math.min(200, Number(limit) || 100));
   return db
     .prepare(
-      `SELECT id, at, action, target_type, target_id, reason, title, actor
+      `SELECT id, at, action, target_type, target_id, reason, title, actor, ledger_seq
        FROM moderation ORDER BY at DESC, id DESC LIMIT ?`
     )
     .all(n);

@@ -1053,7 +1053,7 @@ function modlogPage() {
   const targets = { floor: '楼', reply: '回帖', gate: '门口留言' };
   const rows = items
     .map(
-      (item) => `<li><time>${fmtDate(item.at)}</time><span class="badge">${actions[item.action] || item.action}</span><div>${targets[item.target_type] || item.target_type} #${item.target_id}${item.title ? `：${esc(item.title)}` : ''}<br><span class="muted">原因：${esc(item.reason)} · ${esc(item.actor)}</span></div></li>`
+      (item) => `<li><time>${fmtDate(item.at)}</time><span class="badge">${actions[item.action] || item.action}</span><div>${targets[item.target_type] || item.target_type} #${item.target_id}${item.title ? `：${esc(item.title)}` : ''}<br><span class="muted">原因：${esc(item.reason)} · ${esc(item.actor)}</span>${item.ledger_seq ? ` · <a href="/api/ledger/${Number(item.ledger_seq)}">楼志第 ${Number(item.ledger_seq)} 条</a>` : ''}</div></li>`
     )
     .join('');
 

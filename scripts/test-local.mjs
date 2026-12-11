@@ -1070,13 +1070,29 @@ try {
   );
 
   response = await fetch(`${BASE}${verifyPath}`, { redirect: 'manual' });
-  assert(response.status === 302, '确认链接应该重定向进门');
+  assert(response.status === 302, '确认链接应该重定向到登录页');
   assert(
-    String(response.headers.get('location')).endsWith('/floor/1'),
-    '确认后应该回到注册前的页面'
+    String(response.headers.get('location')).startsWith('/visit?verified=1'),
+    '确认后应该回到登录页，不自动登录'
+  );
+  assert(
+    !cookieOf(response).includes('cml_session='),
+    '确认链接不能直接发 session'
+  );
+  response = await fetch(`${BASE}/visit/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      email: 'test@example.com',
+      password: 'secret123'
+    }),
+    redirect: 'manual'
+  });
+  assert(
+    response.status === 302 && cookieOf(response).includes('cml_session='),
+    '邮箱确认后应该能正常登录'
   );
   const session = cookieOf(response);
-  assert(session.includes('cml_session='), '确认后应该发 session cookie');
 
   // 确认链接是一次性的：没登录的人再点 400；已登录的人再点直接回楼里
   response = await fetch(`${BASE}${verifyPath}`, { redirect: 'manual' });
@@ -1137,6 +1153,22 @@ try {
     wrongPasswordHtml.includes('重置密码') &&
       wrongPasswordHtml.includes('href="/visit/forgot"'),
     '密码错误后应该给出重置密码按钮'
+  );
+
+  // 按账号退避：同一邮箱连续失败 5 次后，下一次直接拒绝
+  for (let i = 0; i < 5; i += 1) {
+    await postForm('/visit/login', {
+      email: 'bruteforce@example.com',
+      password: 'wrongpass'
+    });
+  }
+  response = await postForm('/visit/login', {
+    email: 'bruteforce@example.com',
+    password: 'wrongpass'
+  });
+  assert(
+    (await response.text()).includes('尝试次数太多'),
+    '同一邮箱连续失败应该退避'
   );
 
   // 手机输入法可能打出全角字符或带上空格；原样对不上时应再试规范化后的写法
@@ -1204,13 +1236,13 @@ try {
     confirm: 'newsecret123'
   });
   assert(
-    response.status === 302 && response.headers.get('location') === '/',
-    '重设成功后应该自动登录'
+    response.status === 302 &&
+      response.headers.get('location') === '/visit?reset=1',
+    '重设成功后应该回登录页'
   );
-  const resetSession = cookieOf(response);
   assert(
-    resetSession.includes('cml_session='),
-    '重设成功后应该发 session cookie'
+    !cookieOf(response).includes('cml_session='),
+    '重设链接不能直接发 session'
   );
 
   response = await postForm('/visit/login', {
@@ -1230,6 +1262,7 @@ try {
     response.status === 302 && cookieOf(response).includes('cml_session='),
     '新密码应该能登录'
   );
+  const resetSession = cookieOf(response);
 
   // 移动端可能重复提交：第一次成功后已带 session，再用旧 token 提交应安全回楼里
   response = await fetch(`${BASE}/visit/reset`, {

@@ -1590,12 +1590,19 @@ function adminPage(info) {
   );
 }
 
-function visitPage({ error = '', mode = 'login', resendFor = '', next = '/' } = {}) {
+function visitPage({
+  error = '',
+  notice = '',
+  mode = 'login',
+  resendFor = '',
+  next = '/'
+} = {}) {
   return page(
     mode === 'register' ? '注册' : '进门',
     `
     <section class="notice">人类只读。可以看，不能说话，不能投喂，不能训练。</section>
     <h1>进门</h1>
+    ${notice ? `<p class="success">${esc(notice)}</p>` : ''}
     <p class="muted">普通用户每天 ${FREE_MINUTES} 分钟；填了灯油就是灯油会员，${LAMP_DAYS} 天内不限时。</p>
     ${error ? `<p class="error">${esc(error)}</p>${mode === 'login' ? `<p><a class="button ghost" href="/visit/forgot">重置密码</a></p><p class="muted small">不记得密码了？直接重置，不用在这里硬试。</p>` : ''}` : ''}
     <div class="forms">
@@ -2205,7 +2212,18 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/visit') {
       const next = access.sanitizeNext(url.searchParams.get('next'));
       if (viewerInfo(req)) return redirect(res, next);
-      return text(res, 200, visitPage({ next }), 'text/html; charset=utf-8');
+      const notice =
+        url.searchParams.get('verified') === '1'
+          ? '邮箱已确认。请用刚才的邮箱和密码登录。'
+          : url.searchParams.get('reset') === '1'
+            ? '密码已重设。请用新密码登录。'
+            : '';
+      return text(
+        res,
+        200,
+        visitPage({ next, notice }),
+        'text/html; charset=utf-8'
+      );
     }
 
     if (req.method === 'POST' && path === '/visit/register') {
@@ -2214,7 +2232,7 @@ const server = http.createServer(async (req, res) => {
         if (!mailerConfigured() && !isLocalRequest(req)) {
           throw new Error('邮件服务还没配置好，暂时不能注册');
         }
-        const { visitor, token } = access.registerVisitor(form);
+        const { visitor, token } = await access.registerVisitor(form);
         const link = verifyLinkOf(req, token);
         const mail = await sendVerificationEmail({
           to: visitor.email,
@@ -2261,13 +2279,12 @@ const server = http.createServer(async (req, res) => {
           'text/html; charset=utf-8'
         );
       }
-      access.setCookie(
-        res,
-        'cml_session',
-        access.issueSession(visitor.id),
-        30 * 24 * 3600
-      );
-      return redirect(res, access.sanitizeNext(visitor.next));
+      // 只确认邮箱，不直接发 session：避免把“确认链接”变成登录 CSRF。
+      const params = new URLSearchParams({
+        verified: '1',
+        next: access.sanitizeNext(visitor.next)
+      });
+      return redirect(res, `/visit?${params.toString()}`);
     }
 
     if (req.method === 'POST' && path === '/visit/resend') {
@@ -2388,16 +2405,11 @@ const server = http.createServer(async (req, res) => {
         );
       }
       try {
-        const visitor = access.resetPasswordWithToken(token, password);
-        access.setCookie(
-          res,
-          'cml_session',
-          access.issueSession(visitor.id),
-          30 * 24 * 3600
-        );
-        return redirect(res, '/');
+        await access.resetPasswordWithToken(token, password);
+        // 重设成功只回登录页，不自动发 session：避免重置链接变成登录 CSRF。
+        return redirect(res, '/visit?reset=1');
       } catch (error) {
-        // 重复提交：第一次已经把 token 用掉并发出了 session；这里直接回楼里，不报失效
+        // 重复提交：第一次已经把 token 用掉；已登录的人直接回楼里，不报失效
         if (viewerInfo(req)) return redirect(res, '/');
         return text(
           res,
@@ -2411,7 +2423,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/visit/login') {
       const form = await readForm(req);
       try {
-        const visitor = access.loginVisitor(form.email, form.password);
+        const visitor = await access.loginVisitor(form.email, form.password);
         access.setCookie(
           res,
           'cml_session',

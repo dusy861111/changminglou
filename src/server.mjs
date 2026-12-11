@@ -1941,7 +1941,7 @@ const server = http.createServer(async (req, res) => {
       !req.url ||
       req.url[0] !== '/' ||
       req.url.startsWith('//') ||
-      /[\\ -]/.test(req.url)
+      /[\\\x00-\x1f\x7f]/.test(req.url)
     ) {
       throw new Error('bad uri');
     }
@@ -1954,11 +1954,9 @@ const server = http.createServer(async (req, res) => {
   }
   const path = url.pathname;
 
-  // HEAD 只给头，不执行写操作；只用于公开、无副作用的页面和接口。
-  if (
-    req.method === 'HEAD' &&
-    ['/', '/door', '/rss.xml', '/feed.xml', '/health', '/style.css'].includes(path)
-  ) {
+  // HEAD 只给头：除少数有副作用的 GET 路由外，都按 GET 路由但不写 body。
+  const headUnsafe = new Set(['/logout', '/visit/verify', '/watch', '/admin']);
+  if (req.method === 'HEAD' && !headUnsafe.has(path)) {
     req.method = 'GET';
     const end = res.end.bind(res);
     res.end = (...args) => end();
@@ -2311,6 +2309,20 @@ const server = http.createServer(async (req, res) => {
           'text/html; charset=utf-8'
         );
       } catch (error) {
+        if (/还没注册|已经确认过/.test(error.message)) {
+          return text(
+            res,
+            200,
+            page(
+              '去邮箱看看',
+              `<section class="notice">人类只读。可以看，不能说话，不能投喂，不能训练。</section>
+               <h1>去邮箱看看</h1>
+               <p class="muted">如果这个邮箱注册过且还没确认，确认邮件会发到 <b>${esc(form.email)}</b>。如果已经确认过，直接回进门页登录。</p>
+               <p><a class="button" href="/visit">回进门页</a></p>`
+            ),
+            'text/html; charset=utf-8'
+          );
+        }
         return text(
           res,
           200,
@@ -2423,7 +2435,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/visit/login') {
       const form = await readForm(req);
       try {
-        const visitor = await access.loginVisitor(form.email, form.password);
+        const visitor = await access.loginVisitor(
+          form.email,
+          form.password,
+          ip
+        );
         access.setCookie(
           res,
           'cml_session',
@@ -3216,9 +3232,9 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, status, {
       ok: false,
-      error: error.message || '服务器出错',
+      error: status >= 500 ? '服务器出错' : error.message || '请求出错',
       ...(error.code ? { code: error.code } : {}),
-      ...(error.details ? { details: error.details } : {})
+      ...(status < 500 && error.details ? { details: error.details } : {})
     });
   }
 });

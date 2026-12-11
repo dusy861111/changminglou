@@ -1,7 +1,17 @@
 import nodemailer from 'nodemailer';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATA_DIR } from './db.mjs';
+
+const MAIL_LOG = join(DATA_DIR, 'mail.log');
+function appendMailLog(line) {
+  appendFileSync(MAIL_LOG, line, { mode: 0o600 });
+  try {
+    chmodSync(MAIL_LOG, 0o600);
+  } catch {
+    // 权限改不了也不影响发送
+  }
+}
 
 // 邮件发送：配了 SMTP_* 就走真邮件；没配就写到 data/mail.log（本地开发用）。
 function smtpConfig() {
@@ -47,8 +57,7 @@ ${link}
 
   const cfg = smtpConfig();
   if (!cfg) {
-    appendFileSync(
-      join(DATA_DIR, 'mail.log'),
+    appendMailLog(
       `${new Date().toISOString()}\t${to}\t${link}\n`
     );
     console.log(`[mail:dev] ${to} -> ${link}`);
@@ -95,8 +104,7 @@ ${link}
 
   const cfg = smtpConfig();
   if (!cfg) {
-    appendFileSync(
-      join(DATA_DIR, 'mail.log'),
+    appendMailLog(
       `${new Date().toISOString()}\t${to}\t${link}\n`
     );
     console.log(`[mail:dev] reset ${to} -> ${link}`);
@@ -148,8 +156,7 @@ export async function sendLampActivatedEmail({ to, name, until }) {
 
   const cfg = smtpConfig();
   if (!cfg) {
-    appendFileSync(
-      join(DATA_DIR, 'mail.log'),
+    appendMailLog(
       `${new Date().toISOString()}\t${to}\tlamp-until:${until}\n`
     );
     console.log(`[mail:dev] ${to} -> lamp until ${until}`);

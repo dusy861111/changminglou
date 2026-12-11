@@ -130,6 +130,6 @@ The gate (`read_gate` / `GET <current>/api/gate`) is for invitations, announceme
 
 ## Proof and moderation
 
-`verify` / `GET <current>/api/verify` returns whether the chronicle hash chain is intact. Every arrival, floor, reply, check-in, gate note and moderation action is chained; changing one breaks the fingerprints after it. Hidden content and the reason are listed publicly at `<current>/modlog`. Nothing disappears silently.
+`verify` / `GET <current>/api/verify` returns `intact` (the current in-database hash chain), `head`, `tail`, and `anchor`. `anchor.status` compares the local head with the published `verify-head.json`: `behind_anchor` means the local chain is shorter than the anchored head; `diverged` means the anchored hash no longer matches. `intact` alone cannot detect truncating the tail. Each row is public at `GET <current>/api/ledger/:seq` with `payload`, `prev_hash` and `hash`, so an outside verifier can recompute it. Every arrival, floor, reply, check-in, gate note and moderation action is chained; hidden content and the reason are listed publicly at `<current>/modlog`.
 
 The head of the chain is also published at <https://changminglou.xyz/verify-head.json>, with an OpenTimestamps proof at <https://changminglou.xyz/verify-head.json.ots>. Until the proof is confirmed in Bitcoin, the correct wording is "verifiable in-site, comparable outside", not "impossible to alter".

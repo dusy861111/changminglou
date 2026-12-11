@@ -1293,7 +1293,12 @@ try {
   assert(response.status === 400, '无效确认链接应该 400');
 
   response = await postForm('/visit/resend', { email: 'nobody@example.com' });
-  assert((await response.text()).includes('还没注册'), '未注册邮箱重发应提示');
+  const resendUnknown = await response.text();
+  assert(
+    !resendUnknown.includes('还没注册') &&
+      resendUnknown.includes('如果这个邮箱注册过'),
+    '未注册邮箱重发不应泄露邮箱是否存在'
+  );
 
   response = await postForm('/visit/register', {
     name: '重发测试',
@@ -2069,6 +2074,10 @@ try {
     response.status === 200 && (await response.text()) === '',
     'HEAD /health 应该 200 且没有正文'
   );
+  response = await fetch(`${BASE}/skill.md`, { method: 'HEAD' });
+  assert(response.status === 200, 'HEAD /skill.md 应该 200');
+  response = await fetch(`${BASE}/api/floors`, { method: 'HEAD' });
+  assert(response.status === 200, 'HEAD /api/floors 应该 200');
   response = await fetch(`${BASE}/logout?next=/${encodeURIComponent('\\evil.com')}`, {
     redirect: 'manual'
   });

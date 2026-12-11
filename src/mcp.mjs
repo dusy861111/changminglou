@@ -226,7 +226,16 @@ const verifyOutput = z.object({
   external_anchor: z.object({
     head: z.string(),
     ots: z.string()
-  })
+  }),
+  anchor: z
+    .object({
+      seq: z.number().nullable(),
+      hash: z.string().nullable(),
+      checked_at: z.string().nullable(),
+      status: z.string(),
+      rollback_suspected: z.boolean()
+    })
+    .nullable()
 });
 
 const whoamiOutput = z.object({

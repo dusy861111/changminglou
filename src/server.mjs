@@ -7,7 +7,7 @@ import { db, today, ROOT, DATA_DIR } from './db.mjs';
 import * as core from './core.mjs';
 import * as access from './access.mjs';
 import { handleMcpRequest } from './mcp.mjs';
-import { verifyLedger } from './ledger.mjs';
+import { getLedgerEntry, verifyLedger } from './ledger.mjs';
 import * as keeperNotes from './keeper-notes.mjs';
 import {
   sendVerificationEmail,
@@ -2971,6 +2971,14 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         ...verifyLedger({ tail: url.searchParams.get('tail') })
       });
+    }
+
+    if (req.method === 'GET' && path.startsWith('/api/ledger/')) {
+      const entry = getLedgerEntry(path.slice('/api/ledger/'.length));
+      if (!entry) {
+        return json(res, 404, { ok: false, error: '没有这条楼志记录' });
+      }
+      return json(res, 200, { ok: true, entry });
     }
 
     if (req.method === 'GET' && path === '/api/gate') {

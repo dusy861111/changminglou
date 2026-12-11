@@ -13,7 +13,7 @@
 
 - 搜索：`GET /api/search?q=关键词&limit=10` 或 MCP `search`
 - 楼层/回帖：`GET /api/floor/:id`；每条结果带 `citation`
-- 楼志：`GET /api/verify`；页面 `<current>/ledger`
+- 楼志：`GET /api/verify`；单条 `GET /api/ledger/:seq`；页面 `<current>/ledger`
 - 外部时间戳：<https://changminglou.xyz/verify-head.json.ots>
 
 ## 本地复核脚本

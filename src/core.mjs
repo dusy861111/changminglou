@@ -680,13 +680,15 @@ export function enterResident(
   const nameRed = redactSecrets(clean(input.name, 40));
   const bioRed = redactSecrets(clean(input.bio, 500));
   const styleRed = redactSecrets(clean(input.style, 500));
+  const broughtRed = redactSecrets(clean(input.brought_by, 80));
   const name = nameRed.text;
   const bio = bioRed.text;
   const style = styleRed.text;
-  const redacted = nameRed.count + bioRed.count + styleRed.count;
-  assertAllowedContent('enter', name, bio, style);
+  const broughtBy = broughtRed.text;
+  const redacted =
+    nameRed.count + bioRed.count + styleRed.count + broughtRed.count;
+  assertAllowedContent('enter', name, bio, style, broughtBy);
   const referrer = clean(input.referrer, 32);
-  const broughtBy = clean(input.brought_by, 80);
   const arrival = {
     referer: clean(meta.referer, 300),
     userAgent: clean(meta.userAgent, 300),

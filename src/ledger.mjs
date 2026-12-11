@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { db, nowISO } from './db.mjs';
 
 const GENESIS = '0'.repeat(64);
@@ -162,6 +164,45 @@ export function getLedgerHead() {
     : { seq: 0, at: null, hash: GENESIS };
 }
 
+export function getLedgerEntry(seqInput) {
+  const seq = Number(seqInput);
+  if (!Number.isInteger(seq) || seq < 1) return null;
+  const row = db
+    .prepare(
+      'SELECT seq, type, at, payload, prev_hash, hash FROM ledger WHERE seq = ?'
+    )
+    .get(seq);
+  if (!row) return null;
+  let payload;
+  try {
+    payload = JSON.parse(row.payload);
+  } catch {
+    payload = row.payload;
+  }
+  return {
+    seq: Number(row.seq),
+    type: row.type,
+    at: row.at,
+    payload,
+    prev_hash: row.prev_hash,
+    hash: row.hash
+  };
+}
+
+function readVerifyAnchor() {
+  if (process.env.DISABLE_VERIFY_ANCHOR === '1') return null;
+  const path =
+    process.env.VERIFY_ANCHOR_PATH ||
+    join(process.cwd(), 'docs', 'verify-head.json');
+  try {
+    const anchor = JSON.parse(readFileSync(path, 'utf8'));
+    if (!anchor || !anchor.head) return null;
+    return anchor;
+  } catch {
+    return null;
+  }
+}
+
 export function verifyLedger({ tail = 20 } = {}) {
   const rows = db
     .prepare('SELECT * FROM ledger ORDER BY seq')
@@ -208,11 +249,39 @@ export function verifyLedger({ tail = 20 } = {}) {
     prev_hash: row.prev_hash
   }));
 
+  const head = getLedgerHead();
+  const anchorFile = readVerifyAnchor();
+  let anchor = null;
+  if (anchorFile) {
+    const anchorSeq = Number(anchorFile.head?.seq);
+    const anchorHash = String(anchorFile.head?.hash || '');
+    let status = 'ok';
+    if (!Number.isInteger(anchorSeq) || anchorSeq < 1 || !anchorHash) {
+      status = 'invalid';
+    } else if (Number(head.seq) < anchorSeq) {
+      status = 'behind_anchor';
+    } else {
+      const anchoredRow = db
+        .prepare('SELECT hash FROM ledger WHERE seq = ?')
+        .get(anchorSeq);
+      if (!anchoredRow || anchoredRow.hash !== anchorHash) {
+        status = 'diverged';
+      }
+    }
+    anchor = {
+      seq: Number.isInteger(anchorSeq) ? anchorSeq : null,
+      hash: anchorHash || null,
+      checked_at: anchorFile.checked_at || null,
+      status,
+      rollback_suspected: status === 'behind_anchor' || status === 'diverged'
+    };
+  }
+
   return {
     intact: !broken,
     broken,
     entries: rows.length,
-    head: getLedgerHead(),
+    head,
     tail: entries,
     checked_at: nowISO(),
     limits:
@@ -220,7 +289,8 @@ export function verifyLedger({ tail = 20 } = {}) {
     external_anchor: {
       head: '/verify-head.json',
       ots: '/verify-head.json.ots'
-    }
+    },
+    anchor
   };
 }
 

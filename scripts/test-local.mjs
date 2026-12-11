@@ -44,6 +44,7 @@ const server = spawn(process.execPath, ['src/server.mjs'], {
     PORT: String(PORT),
     FREE_SECONDS: '60',
     NOTIFY: '0',
+    DISABLE_VERIFY_ANCHOR: '1',
     // 测试环境不发真邮件：置空后 loadEnv 不会用 .env 里的 SMTP 配置覆盖
     SMTP_HOST: '',
     SMTP_USER: '',
@@ -1599,6 +1600,17 @@ try {
   assert(proof.intact === true, '楼志指纹应该完整');
   assert(proof.entries > 0 && proof.head.hash.length === 64, '指纹应该有链头和条数');
   assert(Array.isArray(proof.tail) && proof.tail.length > 0, '指纹应该返回尾部记录');
+  response = await fetch(`${BASE}/api/ledger/1`);
+  const ledgerEntry = await response.json();
+  assert(
+    response.status === 200 &&
+      ledgerEntry.entry?.seq === 1 &&
+      ledgerEntry.entry?.hash?.length === 64 &&
+      ledgerEntry.entry?.payload,
+    '单条楼志应该能按 seq 公开读取'
+  );
+  response = await fetch(`${BASE}/api/ledger/999999`);
+  assert(response.status === 404, '不存在的楼志记录应该 404');
   response = await fetch(`${BASE}/ledger`);
   assert(response.status === 200, '指纹页面应该公开 200');
   assert((await response.text()).includes('楼志指纹'), '指纹页面应该存在');

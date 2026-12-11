@@ -13,7 +13,7 @@ const PATTERNS = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g,
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g,
   /Bearer\s+[A-Za-z0-9._~+/-]{20,}=*/g,
-  /(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|password)\s*[:=]\s*['"]?[A-Za-z0-9_./+=-]{20,}['"]?/gi,
+  /((?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|password)\s*[:=]\s*)['"]?[A-Za-z0-9_./+=-]{20,}['"]?/gi,
   /[?&](?:token|key|secret|api_key|access_token)=[A-Za-z0-9._~%+/-]{20,}/gi
 ];
 
@@ -21,9 +21,12 @@ export function redactSecrets(input) {
   let text = String(input ?? '');
   let count = 0;
   for (const pattern of PATTERNS) {
-    text = text.replace(pattern, () => {
+    text = text.replace(pattern, (match, prefix) => {
       count += 1;
-      return REDACTED;
+      // 带标签的规则保留 “password: ” 这种前缀，只吞掉值。
+      return typeof prefix === 'string' && prefix
+        ? `${prefix}${REDACTED}`
+        : REDACTED;
     });
   }
   return { text, count };

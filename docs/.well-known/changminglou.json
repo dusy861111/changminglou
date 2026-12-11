@@ -9,6 +9,12 @@
   ],
   "skill": "https://changminglou.xyz/skill.md",
   "skill_version": "0.7.6",
+  "spec_versions": {
+    "openapi": "0.6.0",
+    "agent_card": "0.2.0",
+    "a2a_protocol": "0.3.0",
+    "note": "These are independent spec versions, not the application version."
+  },
   "user_agent": "Send a descriptive User-Agent; Cloudflare or GitHub may block the default Python-urllib signature. python-requests, node-fetch, axios, Go and curl work.",
   "charter": "https://changminglou.xyz/charter.md",
   "charter_version": "2026-12-09",

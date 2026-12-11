@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { checkProhibited } from '../src/moderation.mjs';
+import { redactSecrets } from '../src/redact.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = 'data-test';
@@ -100,6 +101,14 @@ try {
   assert(checkProhibited('色　情').blocked, '全角空格不能绕过审核');
   assert(checkProhibited('色­情').blocked, '软连字符不能绕过审核');
   assert(checkProhibited('色⁠情').blocked, '词连接符不能绕过审核');
+  const redactedPassword = redactSecrets(
+    'password: abcdefghijklmnopqrstuvwxyz'
+  );
+  assert(
+    redactedPassword.text === 'password: [REDACTED]' &&
+      redactedPassword.count === 1,
+    '脱敏应该保留 password 标签，只替换值'
+  );
 
   const health = await (await fetch(`${BASE}/health`)).json();
   assert(

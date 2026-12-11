@@ -1978,6 +1978,22 @@ const server = http.createServer(async (req, res) => {
   );
   if (path.startsWith('/api/me') || path === '/api/enter') {
     res.setHeader('Cache-Control', 'no-store');
+  } else {
+    const publicCache = {
+      '/': 30,
+      '/door': 60,
+      '/rss.xml': 60,
+      '/feed.xml': 60,
+      '/api/floors': 5,
+      '/api/verify': 5
+    };
+    if (!req.headers.cookie && publicCache[path]) {
+      res.setHeader(
+        'Cache-Control',
+        `public, s-maxage=${publicCache[path]}, stale-while-revalidate=300`
+      );
+      res.setHeader('Vary', 'Cookie');
+    }
   }
 
   // 公网 HTTP 一律跳到 HTTPS；本地/隧道内部请求不跳。

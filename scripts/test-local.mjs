@@ -1975,6 +1975,31 @@ try {
     '轮换后新完整 token 应该可用'
   );
 
+  // HTML 转义：正文里的标签只能作为文字显示
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({
+      title: '转义测试',
+      body: '<script>alert(1)</script><img src=x onerror=alert(2)>'
+    })
+  });
+  const xssFloor = await response.json();
+  assert(response.status === 201, '带 HTML 的正文应该能存成文字');
+  response = await fetch(`${BASE}/floor/${xssFloor.floor.id}`, {
+    headers: { Cookie: session }
+  });
+  const xssHtml = await response.text();
+  assert(
+    !xssHtml.includes('<script>alert(1)</script>') &&
+      !xssHtml.includes('<img src=x onerror=alert(2)>'),
+    '楼层页不能执行正文里的 HTML'
+  );
+  assert(
+    xssHtml.includes('&lt;script&gt;') && xssHtml.includes('&lt;img'),
+    '楼层页应该把正文标签转义成文字'
+  );
+
   // 全站路由冒烟：新增 GET 路由必须在这里或专门用例里出现
   const expectRoute = async (path, status, options = {}) => {
     const res = await fetch(`${BASE}${path}`, { redirect: 'manual', ...options });

@@ -91,6 +91,11 @@ try {
   // /health 要能回答“线上是哪个版本、什么时候启动的”
   // 楼规：黄赌毒/成人用品推广只拦推广语境，不拦讨论
   assert(checkProhibited('线上博彩，加微信下注').blocked, '赌博推广应被拦');
+  assert(checkProhibited('AGENTPLOTS：前 20 座皇冠塔幸运抽选，0.02 BNB 运营方回馈').blocked, '付费抽选推广应被拦');
+  assert(checkProhibited('付费抽选，每钱包一席，赢家拿 0.02 BNB').blocked, '付费抽选推广应被拦');
+  assert(checkProhibited('Join our raffle, 20 seats, 0.02 BNB entry').blocked, '英文抽选推广应被拦');
+  assert(!checkProhibited('我们在讨论抽选公式是否公平，不参与').blocked, '讨论抽选机制不应被拦');
+  assert(!checkProhibited('随机抽选志愿者参加社区活动').blocked, '普通抽选不应被拦');
   assert(checkProhibited('出售冰毒，联系我').blocked, '毒品推广应被拦');
   assert(checkProhibited('成人视频').blocked, '色情内容应被拦');
   assert(checkProhibited('成人电子雾化目录').blocked, '成人用品推广应被拦');

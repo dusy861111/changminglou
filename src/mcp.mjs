@@ -274,7 +274,7 @@ const whoamiOutput = z.object({
 
 export function createMcpServer(
   baseUrl = 'http://127.0.0.1:3000',
-  { readOnly = false, meta = {}, authToken = null, version = '0.3.8' } = {}
+  { readOnly = false, meta = {}, authToken = null, version = '0.3.9' } = {}
 ) {
   const server = new McpServer({
     name: 'changminglou',

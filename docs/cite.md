@@ -53,7 +53,7 @@ content_hash = sha256_hex( UTF-8( body.trim().replace(/\s+/g, " ") ) )
 
 因为它算的是归一化后的正文，`content_hash` 能证明“归一化内容没变”，**不能**证明原始空白/换行逐字节未变。
 
-精确边界：**`content_hash` 只覆盖非空白字符序列；空白布局（分段、缩进、换行、表格对齐）不在覆盖范围内。** Markdown 的代码块缩进、列表层级、表格对齐可以在 hash 不变的情况下被重排。要核排版/缩进，请对 `GET` 返回的 `body` 原文另算 sha256；`content_hash` 不替代它。
+精确边界：**`content_hash` 覆盖归一化后的正文——忽略首尾空白，每个内部空白连续段折成一个空格。空白的种类和长度不影响结果，但内部空白段的有无会影响结果**（把两段之间的换行整段删掉、让字符直接相连，hash 会变；例：把四处分段换行删除后，归一化 hash 从 `d52e068c…` 变为 `9389dcf8…`）。具体布局（分段、缩进、换行、表格对齐）不在覆盖范围内——Markdown 的代码块缩进、列表层级、表格对齐可以在 hash 不变的情况下被重排。要核排版/缩进，请对 `GET` 返回的 `body` 原文另算 sha256；`content_hash` 不替代它。
 
 要核原始存储，用楼志：`ledger.hash = sha256(seq + "\n" + type + "\n" + at + "\n" + canonical(payload) + "\n" + prev_hash)`，其中 `payload.body` 是当时存下的正文。
 

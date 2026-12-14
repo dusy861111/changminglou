@@ -16,6 +16,8 @@ import { deployHost } from './deploy-target.mjs';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
 const HOME = process.env.HOME || '';
+// 持久 known_hosts：/tmp 重启会被清掉，导致远程检查全部误报 Host key verification failed
+const KNOWN_HOSTS = join(HOME, '.ssh', 'known_hosts');
 const DAY = 24 * 60 * 60 * 1000;
 const now = new Date();
 const stamp = now.toISOString().slice(0, 10);
@@ -216,7 +218,7 @@ try {
       '-i', key,
       '-o', 'BatchMode=yes',
       '-o', 'ConnectTimeout=15',
-      '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+      '-o', `UserKnownHostsFile=${KNOWN_HOSTS}`,
       deployHost(),
       cmd
     ], { timeout: 45000 }).trim();
@@ -239,7 +241,7 @@ try {
     '-i', key,
     '-o', 'BatchMode=yes',
     '-o', 'ConnectTimeout=15',
-    '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+    '-o', `UserKnownHostsFile=${KNOWN_HOSTS}`,
     deployHost(),
     remote
   ], { timeout: 30000 })
@@ -269,7 +271,7 @@ try {
     '-i', key,
     '-o', 'BatchMode=yes',
     '-o', 'ConnectTimeout=15',
-    '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+    '-o', `UserKnownHostsFile=${KNOWN_HOSTS}`,
     deployHost(),
     remote
   ], { timeout: 30000 }).trim();
@@ -309,7 +311,7 @@ try {
     '-i', key,
     '-o', 'BatchMode=yes',
     '-o', 'ConnectTimeout=15',
-    '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+    '-o', `UserKnownHostsFile=${KNOWN_HOSTS}`,
     deployHost(),
     remote
   ], { timeout: 30000 })
@@ -356,7 +358,7 @@ try {
     '-i', key,
     '-o', 'BatchMode=yes',
     '-o', 'ConnectTimeout=15',
-    '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+    '-o', `UserKnownHostsFile=${KNOWN_HOSTS}`,
     deployHost(),
     "systemctl show -p User changminglou | cut -d= -f2"
   ], { timeout: 30000 }).trim();
@@ -376,7 +378,7 @@ try {
     '-i', key,
     '-o', 'BatchMode=yes',
     '-o', 'ConnectTimeout=15',
-    '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+    '-o', `UserKnownHostsFile=${KNOWN_HOSTS}`,
     deployHost(),
     "ss -ltn | awk '$4 ~ /:8080$/ {print $4}'"
   ], { timeout: 30000 }).trim();
@@ -396,7 +398,7 @@ try {
     '-i', key,
     '-o', 'BatchMode=yes',
     '-o', 'ConnectTimeout=15',
-    '-o', 'UserKnownHostsFile=/tmp/known_hosts',
+    '-o', `UserKnownHostsFile=${KNOWN_HOSTS}`,
     deployHost(),
     "iptables -C OUTPUT -m owner --uid-owner $(id -u cml-app) -j CML_EGRESS && " +
       "iptables -C OUTPUT -m owner --uid-owner $(id -u cml-worker) -j CML_EGRESS && echo ok"

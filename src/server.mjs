@@ -2928,6 +2928,10 @@ const server = http.createServer(async (req, res) => {
       '/.well-known/mcp-registry-auth': [
         '.well-known/mcp-registry-auth',
         'text/plain; charset=utf-8'
+      ],
+      '/.well-known/security.txt': [
+        '.well-known/security.txt',
+        'text/plain; charset=utf-8'
       ]
     };
     if (req.method === 'GET' && agentFiles[path]) {

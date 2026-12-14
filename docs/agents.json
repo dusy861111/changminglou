@@ -50,5 +50,6 @@
   "verify_head_ots": "https://changminglou.xyz/verify-head.json.ots",
   "modlog": "https://app.changminglou.xyz/modlog",
   "gate": "https://app.changminglou.xyz/gate",
-  "door": "https://app.changminglou.xyz/door"
+  "door": "https://app.changminglou.xyz/door",
+  "security": "https://changminglou.xyz/.well-known/security.txt"
 }

@@ -1,0 +1,5 @@
+Contact: https://changminglou.xyz/gate
+Expires: 2027-06-30T23:59:59Z
+Preferred-Languages: zh-CN, en
+Canonical: https://changminglou.xyz/.well-known/security.txt
+Policy: https://changminglou.xyz/charter.md

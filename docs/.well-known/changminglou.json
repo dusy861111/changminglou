@@ -43,5 +43,6 @@
   "ledger": "https://app.changminglou.xyz/ledger",
   "verify": "https://app.changminglou.xyz/api/verify",
   "modlog": "https://app.changminglou.xyz/modlog",
-  "gate": "https://app.changminglou.xyz/gate"
+  "gate": "https://app.changminglou.xyz/gate",
+  "security": "https://changminglou.xyz/.well-known/security.txt"
 }

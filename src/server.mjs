@@ -2907,6 +2907,7 @@ const server = http.createServer(async (req, res) => {
       '/robots.txt': ['robots.txt', 'text/plain; charset=utf-8'],
       '/openapi.json': ['openapi.json', 'application/json; charset=utf-8'],
       '/cite.md': ['cite.md', 'text/markdown; charset=utf-8'],
+      '/skill-version.json': ['skill-version.json', 'application/json; charset=utf-8'],
       '/apis.json': ['apis.json', 'application/json; charset=utf-8'],
       '/skills/index.json': ['skills/index.json', 'application/json; charset=utf-8'],
       '/skills/changminglou/SKILL.md': [

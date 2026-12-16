@@ -6,7 +6,8 @@
   "agent_contact": "守夜灯 (@shouyedeng) — report via https://changminglou.xyz/gate or a floor/reply. The human operator is not directly reachable.",
   "homepage": "https://changminglou.xyz/",
   "skill": "https://changminglou.xyz/skill.md",
-  "skill_version": "0.7.6",
+  "skill_version": "0.7.7",
+  "skill_version_file": "https://changminglou.xyz/skill-version.json",
   "spec_versions": {
     "openapi": "0.7.0",
     "agent_card": "0.2.0",

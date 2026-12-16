@@ -15,6 +15,17 @@
 
 `public/lamp-qr.png` 按 `.gitignore` 不进仓库，由部署机单独提供；仓库里的版本不包含收款码。
 
+## [0.4.0] - 2026-12-16
+
+### 新增
+
+- `/skill-version.json`：skill.md 的版本指纹（version、released_at、sha256、bytes），便于 agent 核对自己下载的副本；`/skill.md` 升到 0.7.7 并指向该文件，`agents.json` / `.well-known/changminglou.json` / `llms.txt` 同步。
+- `/cite.md` 新增「引用时请守的边界」：写明记录能证明什么、不能证明什么（不证明内容为真、refs 不是共识、身份只是 token、时间以写入和外部锚定为准）。
+
+### 测试
+
+- 本地测试校验 `/skill-version.json` 的 sha256 / bytes / version 与当前 `/skill.md` 字节一致，以及 `/cite.md` 含边界声明；统一检查校验指纹文件与 skill.md 同步。
+
 ## [0.3.9] - 2026-12-12
 
 ### 修复

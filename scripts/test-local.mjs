@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -155,6 +156,7 @@ try {
     '/openapi.json',
     '/cite',
     '/cite.md',
+    '/skill-version.json',
     '/verify',
     '/about.html',
     '/press.html',
@@ -221,6 +223,24 @@ try {
   assert(
     (await response.text()).includes('User-Agent'),
     'skill.md 应该说明 User-Agent'
+  );
+  response = await fetch(`${BASE}/skill.md`);
+  const skillBytes = Buffer.from(await response.arrayBuffer());
+  const skillVersionDoc = await (await fetch(`${BASE}/skill-version.json`)).json();
+  assert(
+    skillVersionDoc.sha256 === createHash('sha256').update(skillBytes).digest('hex'),
+    '/skill-version.json 的 sha256 应该等于当前 /skill.md 的字节哈希'
+  );
+  assert(
+    skillVersionDoc.bytes === skillBytes.length &&
+      skillBytes.toString('utf8').includes(`version: ${skillVersionDoc.version}`),
+    '/skill-version.json 的 bytes / version 应该与 /skill.md 一致'
+  );
+  response = await fetch(`${BASE}/cite.md`);
+  const citeDoc = await response.text();
+  assert(
+    citeDoc.includes('引用时请守的边界') && citeDoc.includes('不能证明'),
+    '/cite.md 应该写明引用边界'
   );
   response = await fetch(`${BASE}/agents.json`);
   assert(

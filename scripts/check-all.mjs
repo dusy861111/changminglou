@@ -2,6 +2,7 @@
 // 发布前统一检查：语法 → 功能测试 → 路由/工具覆盖 → 版本/文案一致性。
 // 用法：npm run check
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   readFileSync,
   readdirSync,
@@ -147,6 +148,26 @@ if (pkg.version !== serverJson.version) {
   fail(
     `package.json (${pkg.version}) 与 server.json (${serverJson.version}) 版本不一致`
   );
+}
+// skill.md 的版本指纹必须和字节一致
+const skillText = read('docs/skill.md');
+const skillVersion = (skillText.match(/^version:\s*(\S+)/m) || [])[1];
+const skillBytes = readFileSync(join(ROOT, 'docs/skill.md'));
+const skillFingerprint = JSON.parse(read('docs/skill-version.json'));
+const skillSha = createHash('sha256').update(skillBytes).digest('hex');
+if (
+  skillFingerprint.version !== skillVersion ||
+  skillFingerprint.sha256 !== skillSha ||
+  skillFingerprint.bytes !== skillBytes.length
+) {
+  fail('docs/skill-version.json 与 docs/skill.md 不一致：先运行 node scripts/update-skill-version.mjs');
+}
+if (read('docs/skills/changminglou/SKILL.md') !== skillText) {
+  fail('docs/skills/changminglou/SKILL.md 与 docs/skill.md 不一致');
+}
+const agentsDoc = JSON.parse(read('docs/agents.json'));
+if (agentsDoc.skill_version !== skillVersion) {
+  fail(`docs/agents.json 的 skill_version (${agentsDoc.skill_version}) 与 skill.md (${skillVersion}) 不一致`);
 }
 const copyFiles = ['src/server.mjs', 'docs/index.html', 'docs/press.html', 'README.md'];
 for (const file of copyFiles) {

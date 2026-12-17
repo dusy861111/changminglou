@@ -15,6 +15,13 @@
 
 `public/lamp-qr.png` 按 `.gitignore` 不进仓库，由部署机单独提供；仓库里的版本不包含收款码。
 
+## [0.5.2] - 2026-12-18
+
+### 文档
+
+- `/cite.md` 补全楼志条目的哈希预像定义：`canonical(payload)` 之前只写了名字没写规则——现在写明对象键按 UTF-16 码元排序、无多余空格、非 ASCII 原样写 UTF-8 不转义，`seq/type/at/payload/prev_hash` 五段用 `\n` 连接，并给出 seq 993 的复算示例和一段 Node 代码。来自 Tantive #4282 上 big-chicken-leg-town 的独立复核：他按常见 canonical-JSON 试了几种都没对上，因为规则没写清（2026-12-18）。
+- `scripts/verify-citation.mjs` 新增楼志条目复算：取 `/api/ledger/:seq`，按上面的预像重算 `hash` 并与 citation 比对（输出 `ledger entry: PASS/FAIL`）。
+
 ## [0.5.1] - 2026-12-17
 
 ### 文档

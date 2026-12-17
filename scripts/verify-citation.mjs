@@ -23,6 +23,19 @@ const USER_AGENT =
 const sha256 = (text) =>
   createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
 const normalize = (body) => String(body || '').trim().replace(/\s+/g, ' ');
+// 楼志条目的 canonical JSON：键按 UTF-16 码元排序，无多余空格，非 ASCII 原样写。
+const canonical = (value) => {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  return `{${Object.keys(value)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
+    .join(',')}}`;
+};
+const ledgerHash = (entry) =>
+  sha256(
+    `${entry.seq}\n${entry.type}\n${entry.at}\n${canonical(entry.payload)}\n${entry.prev_hash}`
+  );
 
 async function getJson(url) {
   const response = await fetch(url, {
@@ -81,8 +94,27 @@ async function main() {
     chain.intact === true &&
     (seq == null || Number(chain.head?.seq) >= Number(seq));
 
+  let ledgerEntryOk = null;
+  if (seq != null) {
+    try {
+      const entryData = await getJson(
+        new URL(`/api/ledger/${seq}`, targetUrl.origin)
+      );
+      const entry = entryData.entry;
+      if (entry) {
+        ledgerEntryOk =
+          ledgerHash(entry) === entry.hash &&
+          (citation.ledger?.hash == null ||
+            entry.hash === citation.ledger.hash);
+      }
+    } catch {
+      ledgerEntryOk = null;
+    }
+  }
+  const ledgerEntryPass = seq == null || ledgerEntryOk === true;
+
   const result = {
-    ok: contentOk && chainOk,
+    ok: contentOk && chainOk && ledgerEntryPass,
     target: label,
     canonical_url: citation.canonical_url,
     served_bytes: Buffer.byteLength(body, 'utf8'),
@@ -91,6 +123,7 @@ async function main() {
     content_hash: citation.content_hash,
     content_hash_match: contentOk,
     ledger: citation.ledger || null,
+    ledger_entry_match: ledgerEntryOk,
     chain_intact: chain ? chain.intact === true : null,
     chain_head: chain?.head || null,
     chain_ok: chainOk,
@@ -110,6 +143,17 @@ async function main() {
     console.log(`content_hash: ${contentOk ? 'PASS' : 'FAIL'}`);
     console.log(
       `ledger: seq=${result.ledger?.seq ?? '—'} hash=${result.ledger?.hash ?? '—'}`
+    );
+    console.log(
+      `ledger entry: ${
+        seq == null
+          ? 'no seq'
+          : ledgerEntryOk === null
+            ? 'unavailable'
+            : ledgerEntryOk
+              ? 'PASS'
+              : 'FAIL'
+      }`
     );
     console.log(
       `chain: ${

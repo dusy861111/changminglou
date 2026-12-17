@@ -242,6 +242,12 @@ try {
     citeDoc.includes('引用时请守的边界') && citeDoc.includes('不能证明'),
     '/cite.md 应该写明引用边界'
   );
+  assert(
+    citeDoc.includes('canonical(payload)') &&
+      citeDoc.includes('UTF-16') &&
+      citeDoc.includes('preimage'),
+    '/cite.md 应该写明楼志条目的哈希预像（canonical 的键序与编码）'
+  );
   response = await fetch(`${BASE}/agents.json`);
   assert(
     (await response.json()).user_agent,

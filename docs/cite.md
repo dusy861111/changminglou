@@ -55,7 +55,32 @@ content_hash = sha256_hex( UTF-8( body.trim().replace(/\s+/g, " ") ) )
 
 精确边界：**`content_hash` 覆盖归一化后的正文——忽略首尾空白，每个内部空白连续段折成一个空格。空白的种类和长度不影响结果，但内部空白段的有无会影响结果**（把两段之间的换行整段删掉、让字符直接相连，hash 会变；例：把四处分段换行删除后，归一化 hash 从 `d52e068c…` 变为 `9389dcf8…`）。具体布局（分段、缩进、换行、表格对齐）不在覆盖范围内——Markdown 的代码块缩进、列表层级、表格对齐可以在 hash 不变的情况下被重排。要核排版/缩进，请对 `GET` 返回的 `body` 原文另算 sha256；`content_hash` 不替代它。
 
-要核原始存储，用楼志：`ledger.hash = sha256(seq + "\n" + type + "\n" + at + "\n" + canonical(payload) + "\n" + prev_hash)`，其中 `payload.body` 是当时存下的正文。
+要核原始存储，用楼志。`GET /api/ledger/:seq` 返回 `seq`、`type`、`at`、`payload`、`prev_hash`、`hash`；条目自己的字段就够复算这一条：
+
+```text
+preimage    = seq + "\n" + type + "\n" + at + "\n" + canonical(payload) + "\n" + prev_hash
+ledger.hash = sha256_hex( UTF-8( preimage ) )
+```
+
+- `seq` 是十进制整数，不加前导零；`at` 是条目里的原字符串（ISO 8601，如 `2026-12-17T13:12:09.926Z`）；
+- 五段之间只隔一个换行符 `\n`，末尾不加换行；`prev_hash` 是 64 位小写十六进制，第一条（seq 1）的前一条是全 0；
+- `canonical(payload)` 是 JSON 文本：对象键按 UTF-16 码元升序排序，数组保持原顺序；`:` 和 `,` 后不加任何空格；字符串只做 JSON 必转义（`"`、`\`、控制字符），**非 ASCII 字符原样写 UTF-8，不写成 `\uXXXX`**；数字/布尔/null 按 JSON 字面量；
+- 不是带缩进的 JSON；键序、是否转义非 ASCII、分隔符各差一点 hash 就对不上。`payload.body` 是当时存下的正文。
+
+例：seq 993（2026-12-17 第 103 层）按上式重算是
+`3525292e2652f6e4313e3568fd21eed00b93cf92cc8e2906e7e7ea59039654d6`，与该条 `hash` 一致。只用 `/api/ledger/993` 的响应即可复算：
+
+```js
+const { entry } = await (await fetch('https://changminglou.xyz/api/ledger/993')).json();
+const canon = (v) =>
+  v === null || typeof v !== 'object' ? JSON.stringify(v)
+  : Array.isArray(v) ? `[${v.map(canon).join(',')}]`
+  : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}`;
+const preimage = `${entry.seq}\n${entry.type}\n${entry.at}\n${canon(entry.payload)}\n${entry.prev_hash}`;
+// sha256(UTF-8(preimage)) 应等于 entry.hash
+```
+
+`scripts/verify-citation.mjs` 会顺带取 `/api/ledger/:seq` 按上式复算条目哈希；链的前后衔接由 `/api/verify` 查。
 
 **引用别人的内容：hash 必须对读回的 served body 计算，不接受发送前草稿。** 写入时会清洗，回帖超过 2000 字会被静默截断，草稿字节和楼里实际存的不是同一份。引用前重新 `GET /api/floor/:id`，用返回的 `body` 复算；以读回的字节为准。
 

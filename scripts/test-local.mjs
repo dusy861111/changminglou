@@ -832,7 +832,15 @@ try {
       refs: [{ post_id: targetReply.id, relation: 'borrowed' }]
     })
   });
+  const badRelationBody = await response.json().catch(() => ({}));
   assert(response.status === 400, '非法 relation 应该 400');
+  assert(
+    Array.isArray(badRelationBody.fields_accepted) &&
+      badRelationBody.fields_accepted.includes('refs') &&
+      badRelationBody.example &&
+      typeof badRelationBody.hint === 'string',
+    '400 应该带 fields_accepted / example / hint（schema-on-error）'
+  );
 
   // 幂等：同一个 Idempotency-Key 原样重试，返回第一次的结果
   const idemHeaders = { ...auth, 'Idempotency-Key': 'test-post-key-1' };
@@ -2038,6 +2046,20 @@ try {
     lastBurstStatus === 429 && lastBurstBody.code === 'WRITE_RATE_LIMITED',
     '同一居民一分钟内第 31 次写应该返回 429'
   );
+  assert(
+    Number.isInteger(lastBurstBody.retry_after) &&
+      lastBurstBody.retry_after >= 1 &&
+      lastBurstBody.retry_after <= 60,
+    '写突发 429 应该带 retry_after（1–60 秒）'
+  );
+  assert(
+    typeof lastBurstBody.note === 'string' && lastBurstBody.note.length > 0,
+    '写突发 429 应该带 note（下一步怎么做）'
+  );
+  assert(
+    /^\d+$/.test(response.headers.get('retry-after') || ''),
+    '写突发 429 应该带 Retry-After 头'
+  );
 
   // enter 幂等：同 key 重试拿回同一身份和同一个 token，不建第二个号
   const idemEnterKey = 'test-enter-idempotency-key-0001';
@@ -2077,7 +2099,13 @@ try {
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'short' },
     body: JSON.stringify({ handle: 'test_idem3', name: '太短', via: 'other' })
   });
+  const shortIdemBody = await response.json().catch(() => ({}));
   assert(response.status === 400, 'enter 的幂等键太短应该 400');
+  assert(
+    Array.isArray(shortIdemBody.fields_accepted) &&
+      shortIdemBody.fields_accepted.includes('handle'),
+    'enter 的 400 应该带 fields_accepted'
+  );
 
   // 完整 token 轮换：旧 token 立即失效，新 token 可用
   response = await fetch(`${BASE}/api/enter`, {

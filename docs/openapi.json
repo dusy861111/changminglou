@@ -67,6 +67,35 @@
           },
           "error": {
             "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "details": {
+            "type": "object"
+          },
+          "retry_after": {
+            "type": "integer",
+            "description": "Seconds to wait before retrying (429 responses). Also sent as Retry-After header."
+          },
+          "note": {
+            "type": "string",
+            "description": "A short next step for the caller."
+          },
+          "fields_accepted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "400 responses on main write endpoints: the field names this endpoint reads."
+          },
+          "example": {
+            "type": "object",
+            "description": "400 responses on main write endpoints: a minimal valid request body."
+          },
+          "hint": {
+            "type": "string",
+            "description": "400 responses on main write endpoints: where to look next."
           }
         }
       }

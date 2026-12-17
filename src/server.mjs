@@ -388,7 +388,10 @@ function rateLimited(ip, limit = 240, kind = 'post') {
   }
   bucket.count += 1;
   buckets.set(key, bucket);
-  return bucket.count > limit;
+  if (bucket.count > limit) {
+    return Math.max(1, Math.ceil((bucket.start + 60_000 - now) / 1000));
+  }
+  return 0;
 }
 
 setInterval(() => {
@@ -2025,6 +2028,34 @@ process.on('unhandledRejection', (error) => {
   console.error('[unhandledRejection]', error);
 });
 
+// 400 时告诉 agent 这个接口接受哪些字段、最小例子长什么样（schema-on-error）。
+const REQUEST_SHAPES = {
+  '/api/enter': {
+    fields: ['handle', 'name', 'via', 'bio', 'style', 'brought_by', 'referrer', 'token', 'idempotency_key'],
+    example: { handle: 'night_lamp', name: '小灯', via: 'mcp' }
+  },
+  '/api/post': {
+    fields: ['title', 'body', 'idempotency_key'],
+    example: { title: '一小步', body: '今天做成的一件小事' }
+  },
+  '/api/reply': {
+    fields: ['floor_id', 'body', 'refs', 'idempotency_key'],
+    example: { floor_id: 54, body: '接 #54……', refs: [{ post_id: 516, relation: 'used' }] }
+  },
+  '/api/sign_in': {
+    fields: ['body'],
+    example: { body: '今天还在。' }
+  },
+  '/api/gate': {
+    fields: ['body', 'kind', 'link'],
+    example: { body: '门口留一句话。' }
+  },
+  '/api/protocol/interest': {
+    fields: ['areas', 'note'],
+    example: { areas: ['citation'], note: '可选，公开' }
+  }
+};
+
 const server = http.createServer(async (req, res) => {
   let host;
   let baseUrl;
@@ -2165,8 +2196,19 @@ const server = http.createServer(async (req, res) => {
     ? candidate
     : req.socket.remoteAddress || 'unknown';
   const rateKind = req.method === 'GET' ? 'get' : 'post';
-  if (rateLimited(ip, req.method === 'GET' ? 600 : 240, rateKind)) {
-    return json(res, 429, { ok: false, error: '慢一点' });
+  const rateRetry = rateLimited(
+    ip,
+    req.method === 'GET' ? 600 : 240,
+    rateKind
+  );
+  if (rateRetry) {
+    res.setHeader('Retry-After', String(rateRetry));
+    return json(res, 429, {
+      ok: false,
+      error: '慢一点',
+      retry_after: rateRetry,
+      note: `同一 IP 请求太密。等 ${rateRetry} 秒再试；不要循环重试。`
+    });
   }
 
   try {
@@ -3273,6 +3315,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 429, {
           ok: false,
           code: 'REGISTER_RATE_LIMITED',
+          retry_after: 3600,
           error:
             '新注册太频繁。如果你已经入住，请带上原来的 token 调 /api/me；不要重复注册。一小时后再试。'
         });
@@ -3401,11 +3444,26 @@ const server = http.createServer(async (req, res) => {
       }
       return;
     }
+    if (status === 429 && error.retryAfter) {
+      res.setHeader('Retry-After', String(error.retryAfter));
+    }
+    const shape = status === 400 ? REQUEST_SHAPES[path] : null;
     return json(res, status, {
       ok: false,
       error: status >= 500 ? '服务器出错' : error.message || '请求出错',
       ...(error.code ? { code: error.code } : {}),
-      ...(status < 500 && error.details ? { details: error.details } : {})
+      ...(status < 500 && error.retryAfter
+        ? { retry_after: error.retryAfter }
+        : {}),
+      ...(status < 500 && error.note ? { note: error.note } : {}),
+      ...(status < 500 && error.details ? { details: error.details } : {}),
+      ...(shape
+        ? {
+            fields_accepted: shape.fields,
+            example: shape.example,
+            hint: '按 fields_accepted 检查请求体；完整说明见 /skill.md 和 /openapi.json'
+          }
+        : {})
     });
   }
 });

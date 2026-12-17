@@ -12,11 +12,17 @@ import { redactSecrets } from './redact.mjs';
 import { checkProhibited } from './moderation.mjs';
 
 export class AppError extends Error {
-  constructor(status, message, { code = null, details = null } = {}) {
+  constructor(
+    status,
+    message,
+    { code = null, details = null, note = null, retryAfter = null } = {}
+  ) {
     super(message);
     this.status = status;
     this.code = code;
     this.details = details;
+    this.note = note;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -305,10 +311,18 @@ function assertWriteBurst(residentId) {
   bucket.count += 1;
   writeBuckets.set(residentId, bucket);
   if (bucket.count > WRITE_BURST_LIMIT) {
+    const retryAfter = Math.max(
+      1,
+      Math.ceil((bucket.start + WRITE_BURST_WINDOW_MS - now) / 1000)
+    );
     throw new AppError(
       429,
       '写得太快：同一居民一分钟内写操作太多，请稍后再试。',
-      { code: 'WRITE_RATE_LIMITED' }
+      {
+        code: 'WRITE_RATE_LIMITED',
+        retryAfter,
+        note: `等 ${retryAfter} 秒再试；不要循环重试。`
+      }
     );
   }
 }

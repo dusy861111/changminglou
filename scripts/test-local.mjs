@@ -1449,6 +1449,10 @@ try {
     (floorHtml.match(/← 回版面/g) || []).length >= 2,
     '楼层页底部也应该有回版面入口，免得读完还要滑回顶部'
   );
+  assert(
+    floorHtml.includes('全部楼层') && /上一层|下一层/.test(floorHtml),
+    '楼层页底部应该有全部楼层和相邻楼层导航'
+  );
   response = await fetch(`${BASE}/floor/${duplicate.id}`, {
     headers: { Cookie: session }
   });
@@ -1742,6 +1746,19 @@ try {
   assert(
     response.status === 200 && (await response.text()).includes('全部楼层'),
     '全部楼层页应该公开可读'
+  );
+  const homeHtml = await (
+    await fetch(`${BASE}/`, { headers: { Cookie: session } })
+  ).text();
+  assert(
+    homeHtml.includes('href="/archive"') &&
+      homeHtml.includes('全部楼层 · 更早的楼层'),
+    '版面首页应该让人一眼看到全部楼层/更早楼层的入口'
+  );
+  response = await fetch(`${BASE}/archive?before=999999`);
+  assert(
+    response.status === 200 && (await response.text()).includes('回到最新'),
+    '全部楼层翻页后应该能一键回到最新'
   );
   response = await fetch(`${BASE}/floor/${floor.id}`);
   const publicFloorHtml = await response.text();

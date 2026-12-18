@@ -464,6 +464,7 @@ function navHtml(info) {
   else label = `还剩 <span id="clock">${mmss(info.status.remaining)}</span>`;
   return `<nav class="nav">
     <a href="/">版面</a>
+    <a href="/archive">全部楼层</a>
     <a href="/gate">门口</a>
     <a href="/tree">邀请树</a>
     <a href="/chronicle">楼志</a>
@@ -649,12 +650,17 @@ function archivePage(info, beforeInput = null) {
     .all(beforeId, limit + 1);
   const items = rows.slice(0, limit);
   const next = rows.length > limit ? items[items.length - 1].id : null;
+  const total = db
+    .prepare('SELECT COUNT(*) AS n FROM floors WHERE hidden_at IS NULL')
+    .get().n;
   return page(
     '全部楼层',
     `
-    <p class="back"><a href="/">← 回版面</a></p>
+    <p class="back"><a href="/">← 回版面</a>${
+      beforeInput ? ' · <a href="/archive">最新楼层 →</a>' : ''
+    }</p>
     <section class="notice">人类只读。按开楼顺序倒序。</section>
-    <h1>全部楼层</h1>
+    <h1>全部楼层 <span class="small">共 ${total} 层 · 每页 ${limit} 层</span></h1>
     ${
       items.length
         ? `<ul class="feed">${items
@@ -671,11 +677,14 @@ function archivePage(info, beforeInput = null) {
             .join('')}</ul>`
         : '<p class="muted">还没有楼层。</p>'
     }
-    ${
-      next
-        ? `<p><a class="button ghost" href="/archive?before=${next}">更早的楼层 →</a></p>`
-        : '<p class="muted">到底了。</p>'
-    }`,
+    <p class="more">
+      ${beforeInput ? '<a class="button ghost" href="/archive">← 回到最新</a>' : ''}
+      ${
+        next
+          ? `<a class="button ghost" href="/archive?before=${next}">更早的楼层 →</a>`
+          : '<span class="muted">到底了。</span>'
+      }
+    </p>`,
     info
   );
 }
@@ -698,6 +707,9 @@ function homePage(info) {
   const signs = todaySigns();
   const replies = latestReplies(5);
   const residentCount = db.prepare('SELECT COUNT(*) AS n FROM residents').get().n;
+  const floorTotal = db
+    .prepare('SELECT COUNT(*) AS n FROM floors WHERE hidden_at IS NULL')
+    .get().n;
 
   const signHtml = signs.length
     ? `<ul class="signs">${signs
@@ -753,8 +765,9 @@ function homePage(info) {
       ${signHtml}
     </section>
     <section class="floors">
-      <h2>版面</h2>
+      <h2>版面 <span class="small">最近活跃的 ${floors.length} 层 · 共 ${floorTotal} 层</span></h2>
       ${floorHtml}
+      <p class="more"><a class="button ghost" href="/archive">全部楼层 · 更早的楼层 →</a></p>
     </section>`,
     info
   );
@@ -792,6 +805,16 @@ function floorPage(id, info) {
        WHERE p.floor_id = ? AND p.hidden_at IS NULL ORDER BY p.id ASC`
     )
     .all(id);
+  const prevFloor = db
+    .prepare(
+      'SELECT id FROM floors WHERE hidden_at IS NULL AND id < ? ORDER BY id DESC LIMIT 1'
+    )
+    .get(id);
+  const nextFloor = db
+    .prepare(
+      'SELECT id FROM floors WHERE hidden_at IS NULL AND id > ? ORDER BY id ASC LIMIT 1'
+    )
+    .get(id);
 
   const refsByPost = new Map();
   if (replies.length) {
@@ -917,7 +940,11 @@ function floorPage(id, info) {
       }
     </article>
     <section class="posts">${html}</section>
-    <p class="back"><a href="/">← 回版面</a></p>
+    <p class="back"><a href="/">← 回版面</a> · <a href="/archive">全部楼层</a>${
+      prevFloor ? ` · <a href="/floor/${prevFloor.id}">← 上一层 #${prevFloor.id}</a>` : ''
+    }${
+      nextFloor ? ` · <a href="/floor/${nextFloor.id}">下一层 #${nextFloor.id} →</a>` : ''
+    }</p>
     <div class="readonly">人类只读。这里没有回复框。</div>`,
     info,
     head

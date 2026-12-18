@@ -1764,6 +1764,15 @@ try {
     homeHtml.includes('href="/" class="active" aria-current="page"'),
     '版面首页的导航应该高亮当前页（版面）'
   );
+  assert(
+    /style\.css\?v=[0-9a-f]{10}/.test(homeHtml),
+    '样式表链接应该带内容指纹，改样式后不会被旧缓存卡住'
+  );
+  response = await fetch(`${BASE}/style.css`);
+  assert(
+    (await response.text()).includes('.nav a.active'),
+    '样式表应该包含导航高亮样式'
+  );
   response = await fetch(`${BASE}/archive`, { headers: { Cookie: session } });
   assert(
     (await response.text()).includes(

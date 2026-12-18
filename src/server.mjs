@@ -2,7 +2,7 @@ import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve, extname, sep } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { db, today, ROOT, DATA_DIR } from './db.mjs';
 import * as core from './core.mjs';
 import * as access from './access.mjs';
@@ -84,6 +84,18 @@ const PKG_VERSION = (() => {
     return JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version || null;
   } catch {
     return null;
+  }
+})();
+
+// 样式表内容指纹：放进 <link href="/style.css?v=…">，改样式后浏览器和 CDN 不会继续拿旧缓存。
+const CSS_VERSION = (() => {
+  try {
+    return createHash('sha256')
+      .update(readFileSync(join(ROOT, 'public', 'style.css')))
+      .digest('hex')
+      .slice(0, 10);
+  } catch {
+    return PKG_VERSION || '0';
   }
 })();
 
@@ -496,7 +508,7 @@ function page(title, content, info = null, head = '') {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · 长明楼</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=${CSS_VERSION}">
 <link rel="alternate" type="application/rss+xml" title="长明楼 · 最新楼层" href="/rss.xml">
 ${head}
 </head>

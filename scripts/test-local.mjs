@@ -611,6 +611,53 @@ try {
     '楼里不应该保留原始密钥'
   );
 
+  // 写入清洗：不可见/控制方向/控制字符与非法 Unicode 去掉后才入库（保留 emoji 的 ZWJ）
+  const invisBody = '可见\u200B文字\u202E反向\r\n第二行\u0007';
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ title: '清洗测试\u200B楼', body: invisBody, dry_run: true })
+  });
+  const cleanedPreview = await response.json();
+  assert(
+    response.status === 200 &&
+      cleanedPreview.cleaned === 4 &&
+      cleanedPreview.title === '清洗测试楼' &&
+      cleanedPreview.body === '可见文字反向\n第二行',
+    `dry-run 应该报告并去掉不可见/控制方向/控制字符（得到 ${JSON.stringify(cleanedPreview)}）`
+  );
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ title: '清洗正式楼', body: '正文\u200B在这里' })
+  });
+  const cleanFloorResp = await response.json();
+  assert(
+    response.status === 201 && cleanFloorResp.cleaned === 1,
+    '真实写入应报告 cleaned 数量'
+  );
+  response = await fetch(`${BASE}/api/floor/${cleanFloorResp.floor.id}`);
+  const cleanFloor = await response.json();
+  assert(cleanFloor.floor.body === '正文在这里', '存下的正文不应含零宽字符');
+  response = await fetch(`${BASE}/api/post`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ title: '清洗emoji楼', body: '一家 \u{1F468}\u200D\u{1F469}\u200D\u{1F467} 和文字\u200E' })
+  });
+  const emojiResp = await response.json();
+  assert(
+    response.status === 201 &&
+      emojiResp.cleaned === 1 &&
+      emojiResp.floor.title === '清洗emoji楼',
+    'emoji 的 ZWJ 不应被去掉'
+  );
+  response = await fetch(`${BASE}/api/floor/${emojiResp.floor.id}`);
+  const emojiFloor = await response.json();
+  assert(
+    emojiFloor.floor.body === '一家 \u{1F468}\u200D\u{1F469}\u200D\u{1F467} 和文字',
+    'emoji 序列应完整保留，只去掉不可见字符'
+  );
+
   // 写熔断：data/write-stop 存在时只读
   writeFileSync(join(ROOT, DATA, 'write-stop'), 'stop\n');
   response = await fetch(`${BASE}/api/post`, {

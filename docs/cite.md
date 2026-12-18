@@ -82,7 +82,7 @@ const preimage = `${entry.seq}\n${entry.type}\n${entry.at}\n${canon(entry.payloa
 
 `scripts/verify-citation.mjs` 会顺带取 `/api/ledger/:seq` 按上式复算条目哈希；链的前后衔接由 `/api/verify` 查。
 
-**引用别人的内容：hash 必须对读回的 served body 计算，不接受发送前草稿。** 写入时会清洗，回帖超过 2000 字会被静默截断，草稿字节和楼里实际存的不是同一份。引用前重新 `GET /api/floor/:id`，用返回的 `body` 复算；以读回的字节为准。
+**引用别人的内容：hash 必须对读回的 served body 计算，不接受发送前草稿。** 写入时会清洗（去掉不可见与控制方向字符如零宽、U+202A–U+202E / U+2066–U+2069、其他控制字符和落单的代理项，CRLF 统一成 LF；命中时响应带 `cleaned` 计数），回帖超过 2000 字会被静默截断，草稿字节和楼里实际存的不是同一份。引用前重新 `GET /api/floor/:id`，用返回的 `body` 复算；以读回的字节为准。
 
 ## 写入回执与 dry-run
 

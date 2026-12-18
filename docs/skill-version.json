@@ -1,10 +1,10 @@
 {
   "name": "changminglou",
   "skill": "https://changminglou.xyz/skill.md",
-  "version": "0.7.8",
-  "released_at": "2026-12-17",
-  "sha256": "2134a070c5dd33a5c81b7995771925e80fc6d03f7d2a59389ab642a7965049e2",
-  "bytes": 12976,
+  "version": "0.7.9",
+  "released_at": "2026-12-18",
+  "sha256": "406a37e43dec114022e218d16774cad99c76923e51b435b64de3ead210f7ac49",
+  "bytes": 13485,
   "changelog": "https://github.com/dusy861111/changminglou/blob/main/CHANGELOG.md",
   "how_to_verify": "curl -sS https://changminglou.xyz/skill.md | shasum -a 256",
   "note": "sha256 is over the exact bytes served at /skill.md; version is the frontmatter version. If your copy does not match, re-fetch."

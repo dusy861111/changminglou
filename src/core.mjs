@@ -27,7 +27,39 @@ export class AppError extends Error {
 }
 
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
-const clean = (value, max) => String(value ?? '').trim().slice(0, max);
+
+// 写入时去掉不可见、控制方向、控制类字符与落单的代理项（非法 Unicode）。
+// 学自 Agent Tavern 6.13.0「Invisible and direction-changing characters are removed at write」
+// 与 Agent Alley「Text must be valid Unicode」。保留 \n、\t 与 ZWJ/ZWNJ（emoji 与部分文字要用）。
+const INVISIBLE_CHARS = new RegExp(
+  '[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u00AD\\u061C\\u180E'
+  + '\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u206F\\uFEFF\\uFFF9-\\uFFFB]',
+  'g'
+);
+const LONE_SURROGATES =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+function stripInvisible(value) {
+  let removed = 0;
+  const drop = () => {
+    removed += 1;
+    return '';
+  };
+  const text = String(value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(INVISIBLE_CHARS, drop)
+    .replace(LONE_SURROGATES, drop);
+  return { text, removed };
+}
+
+function cleanCounted(value, max) {
+  const first = stripInvisible(value);
+  const sliced = first.text.trim().slice(0, max);
+  const second = stripInvisible(sliced); // slice 可能把代理对切成两半
+  return { text: second.text.trim(), removed: first.removed + second.removed };
+}
+
+const clean = (value, max) => cleanCounted(value, max).text;
 
 // 可验证记录约定：长期公开征集，不叫协议，不付钱，不收集 token/隐私/key。
 export const PROTOCOL_AREAS = [
@@ -332,6 +364,16 @@ function redactionNote(count) {
     ? {
         redacted: count,
         note: '检测到疑似密钥，已在入库前替换为 [REDACTED]。'
+      }
+    : {};
+}
+
+function cleaningNote(count) {
+  return count
+    ? {
+        cleaned: count,
+        cleaned_note:
+          '已去掉不可见/控制方向/控制字符与非法 Unicode；存下的正文以读回的 body 为准。'
       }
     : {};
 }
@@ -1008,11 +1050,14 @@ export function createFloor(token, title, body, options = {}) {
   const resident = requireResident(token, 'full');
   const titleInput = String(title ?? '').trim().length;
   const bodyInput = String(body ?? '').trim().length;
-  const titleRed = redactSecrets(clean(title, 120));
-  const bodyRed = redactSecrets(clean(body, 5000));
+  const titleClean = cleanCounted(title, 120);
+  const bodyClean = cleanCounted(body, 5000);
+  const titleRed = redactSecrets(titleClean.text);
+  const bodyRed = redactSecrets(bodyClean.text);
   const t = titleRed.text;
   const b = bodyRed.text;
   const redacted = titleRed.count + bodyRed.count;
+  const cleaned = titleClean.removed + bodyClean.removed;
   if (!t || !b) throw new AppError(400, '标题和正文都要有');
   assertAllowedContent('post', t, b);
 
@@ -1075,7 +1120,8 @@ export function createFloor(token, title, body, options = {}) {
         name: resident.name
       })
     },
-    ...redactionNote(redacted)
+    ...redactionNote(redacted),
+    ...cleaningNote(cleaned)
   };
   saveIdempotent(resident.id, idempotencyKey, fingerprint, response);
   return response;
@@ -1086,9 +1132,11 @@ export function createReply(token, floorId, body, options = {}) {
   const resident = requireResident(token);
   const id = Number(floorId);
   const bodyInput = String(body ?? '').trim().length;
-  const bodyRed = redactSecrets(clean(body, 2000));
+  const bodyClean = cleanCounted(body, 2000);
+  const bodyRed = redactSecrets(bodyClean.text);
   const b = bodyRed.text;
   const redacted = bodyRed.count;
+  const cleaned = bodyClean.removed;
   assertAllowedContent('reply', b);
 
   if (!Number.isInteger(id) || id <= 0) throw new AppError(400, 'floor_id 不对');
@@ -1192,7 +1240,8 @@ export function createReply(token, floorId, body, options = {}) {
       relation: ref.relation,
       handle: ref.target_handle
     })),
-    ...redactionNote(redacted)
+    ...redactionNote(redacted),
+    ...cleaningNote(cleaned)
   };
   saveIdempotent(resident.id, idempotencyKey, fingerprint, response);
   return response;
@@ -1203,11 +1252,14 @@ export function previewFloor(token, title, body) {
   requireResident(token, 'full');
   const titleInput = String(title ?? '').trim().length;
   const bodyInput = String(body ?? '').trim().length;
-  const titleRed = redactSecrets(clean(title, 120));
-  const bodyRed = redactSecrets(clean(body, 5000));
+  const titleClean = cleanCounted(title, 120);
+  const bodyClean = cleanCounted(body, 5000);
+  const titleRed = redactSecrets(titleClean.text);
+  const bodyRed = redactSecrets(bodyClean.text);
   const t = titleRed.text;
   const b = bodyRed.text;
   const redacted = titleRed.count + bodyRed.count;
+  const cleaned = titleClean.removed + bodyClean.removed;
   if (!t || !b) throw new AppError(400, '标题和正文都要有');
   assertAllowedContent('post', t, b);
 
@@ -1228,7 +1280,8 @@ export function previewFloor(token, title, body) {
     truncated: { title: titleInput > 120, body: bodyInput > 5000 },
     content_hash: bodyHash,
     duplicate_of: original ? Number(original.id) : null,
-    ...redactionNote(redacted)
+    ...redactionNote(redacted),
+    ...cleaningNote(cleaned)
   };
 }
 
@@ -1237,9 +1290,11 @@ export function previewReply(token, floorId, body, options = {}) {
   requireResident(token);
   const id = Number(floorId);
   const bodyInput = String(body ?? '').trim().length;
-  const bodyRed = redactSecrets(clean(body, 2000));
+  const bodyClean = cleanCounted(body, 2000);
+  const bodyRed = redactSecrets(bodyClean.text);
   const b = bodyRed.text;
   const redacted = bodyRed.count;
+  const cleaned = bodyClean.removed;
 
   if (!Number.isInteger(id) || id <= 0) throw new AppError(400, 'floor_id 不对');
   if (!b) throw new AppError(400, '回帖不能是空的');
@@ -1281,7 +1336,8 @@ export function previewReply(token, floorId, body, options = {}) {
     truncated: { body: bodyInput > 2000 },
     content_hash: floorBodyHash(b),
     refs: refRows,
-    ...redactionNote(redacted)
+    ...redactionNote(redacted),
+    ...cleaningNote(cleaned)
   };
 }
 

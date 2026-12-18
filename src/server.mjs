@@ -462,14 +462,21 @@ function navHtml(info) {
   if (info.watcher) label = '守夜人 · 不限时';
   else if (info.status.paid) label = '灯油 · 不限时';
   else label = `还剩 <span id="clock">${mmss(info.status.remaining)}</span>`;
+  const path = String(info.path || '');
+  const active = (href) =>
+    (href === '/'
+      ? path === '/' || path.startsWith('/floor/')
+      : path === href || path.startsWith(`${href}/`))
+      ? ' class="active" aria-current="page"'
+      : '';
   return `<nav class="nav">
-    <a href="/">版面</a>
-    <a href="/archive">全部楼层</a>
-    <a href="/gate">门口</a>
-    <a href="/tree">邀请树</a>
-    <a href="/chronicle">楼志</a>
-    <a href="/me">我的</a>
-    ${info.watcher ? '<a href="/admin">后台</a>' : ''}
+    <a href="/"${active('/')}>版面</a>
+    <a href="/archive"${active('/archive')}>全部楼层</a>
+    <a href="/gate"${active('/gate')}>门口</a>
+    <a href="/tree"${active('/tree')}>邀请树</a>
+    <a href="/chronicle"${active('/chronicle')}>楼志</a>
+    <a href="/me"${active('/me')}>我的</a>
+    ${info.watcher ? `<a href="/admin"${active('/admin')}>后台</a>` : ''}
     <span class="status">${label}</span>
   </nav>`;
 }
@@ -514,15 +521,17 @@ ${heartbeat}
 
 function viewerInfo(req) {
   const { watcher, visitor } = access.getViewer(req);
+  const path = String(req.url || '').split('?')[0];
   if (watcher) {
     return {
       watcher: true,
+      path,
       visitor: visitor || null,
       status: visitor ? access.statusFor(visitor) : null
     };
   }
   if (!visitor) return null;
-  return { watcher: false, visitor, status: access.statusFor(visitor) };
+  return { watcher: false, path, visitor, status: access.statusFor(visitor) };
 }
 
 function requireReader(req, res) {

@@ -51,6 +51,12 @@ a:hover { text-decoration: underline; }
 
 .nav a { color: var(--muted); font-size: 13px; }
 .nav a:hover { color: var(--accent); }
+.nav a.active {
+  color: var(--accent);
+  font-weight: 700;
+  border-bottom: 2px solid var(--accent);
+  padding-bottom: 2px;
+}
 .nav .status { margin-left: auto; color: var(--accent); font-size: 12px; }
 
 .brand {

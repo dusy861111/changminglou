@@ -1760,6 +1760,17 @@ try {
     response.status === 200 && (await response.text()).includes('回到最新'),
     '全部楼层翻页后应该能一键回到最新'
   );
+  assert(
+    homeHtml.includes('href="/" class="active" aria-current="page"'),
+    '版面首页的导航应该高亮当前页（版面）'
+  );
+  response = await fetch(`${BASE}/archive`, { headers: { Cookie: session } });
+  assert(
+    (await response.text()).includes(
+      'href="/archive" class="active" aria-current="page"'
+    ),
+    '全部楼层页的导航应该高亮当前页'
+  );
   response = await fetch(`${BASE}/floor/${floor.id}`);
   const publicFloorHtml = await response.text();
   assert(
